@@ -1,0 +1,95 @@
+# Production compose for Ariful Islam CRM (Chatwoot + Bridge + Caddy SSL).
+# Usage:
+#   docker compose -f docker-compose.production.yaml up -d
+#
+# Prerequisites:
+#   1. Copy .env.production.example → .env  (fill in secrets)
+#   2. Copy bridge/.env.example → bridge/.env (fill in tokens)
+#   3. Run: docker compose -f docker-compose.production.yaml run --rm rails bundle exec rails db:chatwoot_prepare
+
+services:
+  # ── Reverse proxy (automatic HTTPS) ─────────────────────────────
+  caddy:
+    image: caddy:2-alpine
+    ports:
+      - "80:80"
+      - "443:443"
+      - "443:443/udp"
+    volumes:
+      - ./caddy/Caddyfile:/etc/caddy/Caddyfile:ro
+      - caddy_data:/data
+      - caddy_config:/config
+    environment:
+      - DOMAIN=${DOMAIN:-crm.itminan.com}
+    depends_on:
+      - rails
+    restart: always
+
+  # ── Chatwoot ────────────────────────────────────────────────────
+  base: &base
+    image: chatwoot/chatwoot:v4.20.2
+    env_file: .env
+    volumes:
+      - storage_data:/app/storage
+
+  rails:
+    <<: *base
+    depends_on:
+      - postgres
+      - redis
+    environment:
+      - NODE_ENV=production
+      - RAILS_ENV=production
+      - INSTALLATION_ENV=docker
+    entrypoint: docker/entrypoints/rails.sh
+    command: ['bundle', 'exec', 'rails', 's', '-p', '3000', '-b', '0.0.0.0']
+    restart: always
+
+  sidekiq:
+    <<: *base
+    depends_on:
+      - postgres
+      - redis
+    environment:
+      - NODE_ENV=production
+      - RAILS_ENV=production
+      - INSTALLATION_ENV=docker
+    command: ['bundle', 'exec', 'sidekiq', '-C', 'config/sidekiq.yml']
+    restart: always
+
+  # ── Database & cache ────────────────────────────────────────────
+  postgres:
+    image: pgvector/pgvector:pg16
+    restart: always
+    volumes:
+      - postgres_data:/var/lib/postgresql/data
+    environment:
+      - POSTGRES_DB=chatwoot
+      - POSTGRES_USER=postgres
+      - POSTGRES_PASSWORD=${POSTGRES_PASSWORD}
+
+  redis:
+    image: redis:alpine
+    restart: always
+    command: ["sh", "-c", "redis-server --requirepass \"$REDIS_PASSWORD\""]
+    env_file: .env
+    volumes:
+      - redis_data:/data
+
+  # ── Meta CAPI bridge ───────────────────────────────────────────
+  bridge:
+    build: ./bridge
+    env_file: ./bridge/.env
+    volumes:
+      - bridge_state:/state
+    depends_on:
+      - rails
+    restart: unless-stopped
+
+volumes:
+  caddy_data:
+  caddy_config:
+  storage_data:
+  postgres_data:
+  redis_data:
+  bridge_state:

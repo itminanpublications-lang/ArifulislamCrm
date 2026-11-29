@@ -1,0 +1,4 @@
+{$DOMAIN:crm.itminan.com} {
+	# Chatwoot
+	reverse_proxy rails:3000
+}
