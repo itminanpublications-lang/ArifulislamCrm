@@ -9,7 +9,6 @@
 !*.env.example
 !.env.example
 bridge/.env
-n8n/.env
 
 # The real Meta dataset id. Copy bridge/datasets.example.json to
 # bridge/datasets.json and put your own id in it.
