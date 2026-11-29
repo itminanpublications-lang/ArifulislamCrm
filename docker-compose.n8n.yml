@@ -1,0 +1,52 @@
+# Optional: n8n automation, alongside Chatwoot (local testing).
+#
+#   chatwoot rails --(account webhook)--> n8n --(Chatwoot API)--> chatwoot rails
+#
+# n8n joins Chatwoot's own network as "n8n", so Chatwoot can post webhooks to
+# http://n8n:5678/webhook/<path> and n8n can call http://rails:3000. The editor
+# is published on 127.0.0.1 only, so nothing on the LAN can reach it.
+# The main docker-compose.yaml is not touched by this file.
+#
+# Start:
+#   docker compose -f D:\chatwoot\docker-compose.n8n.yml up -d
+# Logs:
+#   docker compose -f D:\chatwoot\docker-compose.n8n.yml logs -f n8n
+# Stop:
+#   docker compose -f D:\chatwoot\docker-compose.n8n.yml stop
+name: chatwoot-n8n
+
+services:
+  n8n:
+    image: docker.n8n.io/n8nio/n8n:latest
+    env_file: ./n8n/.env
+    environment:
+      - N8N_HOST=localhost
+      - N8N_PORT=5678
+      - N8N_PROTOCOL=http
+      - WEBHOOK_URL=http://localhost:5678/
+      - GENERIC_TIMEZONE=Asia/Dhaka
+      - N8N_DIAGNOSTICS_ENABLED=false
+      - N8N_VERSION_NOTIFICATIONS_ENABLED=false
+      # Workflow code cannot read this container's environment.
+      - N8N_BLOCK_ENV_ACCESS_IN_NODE=true
+      # Lets a Code node require('crypto') to verify Chatwoot's
+      # X-Chatwoot-Signature HMAC. Only this one module is allowed.
+      - NODE_FUNCTION_ALLOW_BUILTIN=crypto
+    ports:
+      # Editor on the loopback interface only.
+      - '127.0.0.1:5678:5678'
+    volumes:
+      # Workflows, credentials and the SQLite database.
+      - n8n_data:/home/node/.n8n
+    networks:
+      - chatwoot
+    restart: unless-stopped
+
+volumes:
+  n8n_data:
+
+# Chatwoot's network, where the app answers as "rails".
+networks:
+  chatwoot:
+    name: chatwoot_default
+    external: true

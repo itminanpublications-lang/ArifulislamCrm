@@ -1,0 +1,46 @@
+# Optional: Meta Conversions API bridge for Chatwoot (local testing).
+#
+#   chatwoot rails  --(webhook, conversation_updated)-->  bridge  --> Meta CAPI
+#
+# The bridge joins Chatwoot's own network as "bridge". The webhook port 3000 is
+# NOT published, so only Chatwoot can reach it. The sales report listens on a
+# separate port 3100, published on the loopback interface only, so the internet
+# cannot reach it at all. The main docker-compose.yaml is not touched by this
+# file.
+#
+# Start:
+#   docker compose -f D:\chatwoot\docker-compose.bridge.yml up -d
+# Logs:
+#   docker compose -f D:\chatwoot\docker-compose.bridge.yml logs -f bridge
+# Stop:
+#   docker compose -f D:\chatwoot\docker-compose.bridge.yml stop
+name: chatwoot-bridge
+
+services:
+  bridge:
+    image: node:22-alpine
+    working_dir: /app
+    # --no-warnings=ExperimentalWarning silences only the node:sqlite
+    # experimental notice; every other warning still prints.
+    command: ["node", "--no-warnings=ExperimentalWarning", "server.js"]
+    env_file: ./bridge/.env
+    ports:
+      # Sales report only, loopback only. Port 3000 (webhooks) stays unpublished.
+      - '127.0.0.1:3100:3100'
+    volumes:
+      # Code is read-only inside the container.
+      - ./bridge:/app:ro
+      # The "already sent" store, the reminder state and the sales ledger.
+      - bridge_state:/state
+    networks:
+      - chatwoot
+    restart: unless-stopped
+
+volumes:
+  bridge_state:
+
+# Chatwoot's network, where the app answers as "rails".
+networks:
+  chatwoot:
+    name: chatwoot_default
+    external: true

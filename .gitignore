@@ -1,0 +1,69 @@
+# ---------------------------------------------------------------------------
+# Secrets. Never commit.
+#
+# The *.env rule catches any future .env anywhere in the tree; the negation
+# keeps every .env.example. The three explicit paths are belt and braces.
+# ---------------------------------------------------------------------------
+.env
+*.env
+!*.env.example
+!.env.example
+bridge/.env
+n8n/.env
+
+# The real Meta dataset id. Copy bridge/datasets.example.json to
+# bridge/datasets.json and put your own id in it.
+bridge/datasets.json
+
+# ---------------------------------------------------------------------------
+# Databases, dumps and backups. Never commit.
+# The bridge's sales ledger lives in a Docker volume, not here, but these
+# rules make sure a stray copy can never be added.
+# ---------------------------------------------------------------------------
+*.db
+*.db-wal
+*.db-shm
+*.sqlite
+*.sqlite3
+*.sql
+*.dump
+*.bak
+*.bak.*
+
+# Bridge runtime state
+state/
+sales.db*
+sent.json
+followups.json
+
+# ---------------------------------------------------------------------------
+# Logs and archives
+# ---------------------------------------------------------------------------
+*.log
+logs/
+backup/
+backups/
+*.tar
+*.tar.gz
+*.tgz
+*.zip
+*.7z
+
+# ---------------------------------------------------------------------------
+# Node
+# ---------------------------------------------------------------------------
+node_modules/
+npm-debug.log*
+yarn-error.log*
+package-lock.json
+
+# ---------------------------------------------------------------------------
+# OS and editors
+# ---------------------------------------------------------------------------
+Thumbs.db
+desktop.ini
+.DS_Store
+.vscode/
+.idea/
+*.swp
+*~

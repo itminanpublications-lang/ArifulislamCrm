@@ -1,0 +1,43 @@
+# Optional, local testing only: expose ONLY Chatwoot's WhatsApp webhooks
+# (paths starting with /webhooks/whatsapp/) on a public HTTPS URL through a
+# Cloudflare quick tunnel, so Meta can reach them.
+#
+#   tunnel  ->  webhook-proxy (nginx, tunnel/nginx.conf)  ->  rails:3000
+#
+# The proxy forwards only GET/POST under /webhooks/whatsapp/ and answers 404
+# for everything else; the tunnel points at the proxy, never at rails.
+# Nothing is published on the host. No Cloudflare account or token is used.
+#
+# Start (Chatwoot, docker-compose.yaml, must already be running):
+#   docker compose -f D:\chatwoot\docker-compose.tunnel.yml up -d
+# Public URL (changes every time the tunnel starts):
+#   docker compose -f D:\chatwoot\docker-compose.tunnel.yml logs tunnel
+#   and look for https://<random>.trycloudflare.com
+# Meta callback URL:  <that URL>/webhooks/whatsapp/<+phone number>
+# Stop:
+#   docker compose -f D:\chatwoot\docker-compose.tunnel.yml stop
+name: chatwoot-tunnel
+
+services:
+  webhook-proxy:
+    image: nginx:latest
+    volumes:
+      - ./tunnel/nginx.conf:/etc/nginx/conf.d/default.conf:ro
+    networks:
+      - chatwoot
+    restart: "no"
+
+  tunnel:
+    image: cloudflare/cloudflared:latest
+    command: tunnel --no-autoupdate --url http://webhook-proxy:8080
+    depends_on:
+      - webhook-proxy
+    networks:
+      - chatwoot
+    restart: "no"
+
+# Chatwoot's network, where the app answers as "rails".
+networks:
+  chatwoot:
+    name: chatwoot_default
+    external: true

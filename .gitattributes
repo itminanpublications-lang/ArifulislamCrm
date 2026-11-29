@@ -1,0 +1,18 @@
+# Keep LF in the repository AND in working copies, on every platform.
+#
+# This matters here: a CRLF in a .env file leaves a trailing \r on the value,
+# so Docker Compose would read a token or password with an invisible carriage
+# return on the end. The same applies to nginx.conf and anything run inside a
+# Linux container.
+* text=auto eol=lf
+
+# Belt and braces for the files where a stray \r actually breaks something.
+*.env      text eol=lf
+.env.example text eol=lf
+*.sh       text eol=lf
+*.conf     text eol=lf
+*.yml      text eol=lf
+*.yaml     text eol=lf
+*.js       text eol=lf
+*.rb       text eol=lf
+*.json     text eol=lf

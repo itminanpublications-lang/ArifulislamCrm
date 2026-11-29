@@ -1,0 +1,5 @@
+{
+  "_comment": "Which Meta dataset (pixel) each Chatwoot inbox reports to. Look-up order: byInboxId[inbox_id], then default. Copy this file to datasets.json and put your own dataset id in it; datasets.json is gitignored so the real id is never committed.",
+  "default": "YOUR_META_DATASET_ID",
+  "byInboxId": {}
+}

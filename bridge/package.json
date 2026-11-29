@@ -1,0 +1,14 @@
+{
+  "name": "chatwoot-meta-capi-bridge",
+  "version": "1.0.0",
+  "private": true,
+  "description": "Turns Chatwoot conversation label changes into Meta Conversions API events.",
+  "main": "server.js",
+  "scripts": {
+    "start": "node server.js"
+  },
+  "engines": {
+    "node": ">=22"
+  },
+  "dependencies": {}
+}

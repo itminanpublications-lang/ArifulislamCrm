@@ -1,0 +1,353 @@
+# Chatwoot → Meta Conversions API bridge
+
+Turns Chatwoot conversation **label** changes into Meta Conversions API
+events. Local test setup; no public port.
+
+```
+chatwoot rails --(account webhook: conversation_updated)--> bridge --> graph.facebook.com
+```
+
+## Label mapping
+
+| Label added | Meta event | Extra data |
+| --- | --- | --- |
+| `order` | `Lead` | — |
+| `confirmed` | `Purchase` | `value` = contact's `order_value_bdt`, `currency` = `BDT` |
+| anything else | custom event named after the label | — |
+
+A `confirmed` label whose contact has no positive `order_value_bdt` is **not
+sent** and **not recorded**, so removing and re-adding the label retries it
+once the value is filled in.
+
+## Payload
+
+Follows Meta's Conversions API for CRM / Conversion Leads spec:
+
+- `action_source` = `system_generated` (top level)
+- `custom_data.event_source` = `crm`
+- `custom_data.lead_event_source` = `LEAD_EVENT_SOURCE`
+- `user_data.ph` — digits only, leading zeros removed, country code kept, SHA-256
+- `user_data.em` — trimmed, lowercased, SHA-256
+- `user_data.external_id` — SHA-256 of `cw-contact-<id>`
+- `event_id` = `cw-<account>-<conversation>-<label>`, stable so Meta
+  deduplicates retries (same `event_id` + `event_name`, 48 hour window)
+- `test_event_code` sits at the top level next to `data`, only while
+  `TEST_MODE=true` and a code is set
+
+The access token is sent as an `Authorization: Bearer` header, never in the
+`access_token` query parameter, so it cannot leak into a URL or a log.
+
+## Which dataset
+
+`datasets.json`, looked up in this order:
+
+1. `byInboxId["<inbox_id>"]`
+2. `default`
+
+## Security
+
+- Every request must carry a valid `X-Chatwoot-Signature`
+  (`sha256=` + HMAC-SHA256 of `"{timestamp}.{body}"`), checked in constant time.
+- `X-Chatwoot-Timestamp` older or newer than `SIGNATURE_MAX_AGE_SECONDS`
+  (default 300) is rejected.
+- With no `CHATWOOT_WEBHOOK_SECRET`, every request is rejected.
+- The log masks the access token and the webhook secret.
+
+## Never sending a label twice
+
+`/state/sent.json`, on the `bridge_state` Docker volume, records every
+`account:conversation:label` already sent. Chatwoot resends the whole `labels`
+array on every `conversation_updated` (status changes, assignee changes, and so
+on), so this store is what stops duplicates. A dry run records nothing.
+
+## Commands
+
+```powershell
+docker compose -f D:\chatwoot\docker-compose.bridge.yml up -d
+docker compose -f D:\chatwoot\docker-compose.bridge.yml logs -f bridge
+docker compose -f D:\chatwoot\docker-compose.bridge.yml stop
+```
+
+Health check, from inside the Chatwoot network:
+
+```powershell
+docker compose -f D:\chatwoot\docker-compose.yaml exec -T rails curl -s http://bridge:3000/healthz
+```
+
+## Going live
+
+1. Put the real token in `META_ACCESS_TOKEN`.
+2. Copy the code from Events Manager → Data Sources → your dataset → Test
+   Events into `META_TEST_EVENT_CODE`, keep `TEST_MODE=true`.
+3. Set `DRY_RUN=false` and recreate the container.
+4. When testing is finished: clear `META_TEST_EVENT_CODE` and set
+   `TEST_MODE=false`. Meta requires the code to be absent in production.
+
+## Resetting the duplicate store
+
+```powershell
+docker compose -f D:\chatwoot\docker-compose.bridge.yml exec -T bridge rm -f /state/sent.json
+docker compose -f D:\chatwoot\docker-compose.bridge.yml restart bridge
+```
+
+# Follow-up reminders
+
+A second, independent job in the same container: `followups.js`. It has nothing
+to do with the Meta webhook path above and keeps its own state file.
+
+## What an agent does
+
+1. Open a conversation, right-hand panel, **Conversation custom attributes**.
+2. Set **Follow-up date** and, optionally, **Follow-up note**.
+3. Resolve or snooze the conversation and move on.
+
+On that date the job reopens the conversation if needed, adds the
+`follow-up-due` label, and posts a **private** note that @mentions the assignee
+(or says `Unassigned`) with the note text. The customer never sees anything:
+Chatwoot drops private messages before any channel delivery
+(`Base::SendOnChannelService#invalid_message?`).
+
+To push a follow-up back, set a later **Follow-up date**. It reminds again on
+that day. Remove the label when you are done with it.
+
+## Schedule
+
+Once `FOLLOWUP_STARTUP_DELAY_SECONDS` after boot, then every
+`FOLLOWUP_INTERVAL_MINUTES`. "Today" is computed in `FOLLOWUP_TIMEZONE`
+(Asia/Dhaka) by the bridge, because Chatwoot's date-attribute filter is a plain
+`::date` comparison and carries no timezone of its own.
+
+## Two tokens, on purpose
+
+| Token | Used for | Why |
+| --- | --- | --- |
+| `CHATWOOT_BOT_TOKEN` | reopen, labels, private note | the note is authored by "Follow-up Bot", not by a person |
+| `CHATWOOT_ADMIN_TOKEN` | searching for due conversations | `BOT_ACCESSIBLE_ENDPOINTS` does not let a bot token call `conversations#filter` |
+
+`CHATWOOT_ADMIN_TOKEN` belongs to the dedicated `Automation` user
+(`automation@localhost.local`), not to a human account. Its password was
+generated during setup and never stored, so the token is the only way in.
+Both tokens are in the log mask list.
+
+## Each date reminds once
+
+The state key is `{account}:{conversation}:{follow_up_date}` in
+`/state/followups.json`. A new date is a new key, so changing the date produces
+a new reminder; re-running on the same date does nothing. A reminder is only
+recorded once the reopen, the label and the note have all succeeded, so a
+failure part-way through is retried on the next run.
+
+## Mentions only reach some users
+
+`Messages::MentionService` notifies a mentioned user only if they are an
+account administrator or a member of that inbox. Anyone else is dropped
+silently. If you add plain agents later, add them to the inbox too.
+
+## If one bad date stops everything
+
+The filter compiles to `(custom_attributes ->> 'follow_up_date')::date`. A
+single conversation holding a non-date string there makes Postgres raise and
+the whole query fail, so no reminders go out. The job then logs the failure at
+`error` level and re-reads the conversations through `conversations#index`
+(which does not cast) to name the offending conversation id. Clear or correct
+that conversation's Follow-up date.
+
+## Checking on it
+
+`/healthz` carries a `followups` block: last run time, whether it succeeded,
+the last error, how many were reminded and the total recorded.
+
+## Resetting the reminder store
+
+```powershell
+docker compose -f D:\chatwoot\docker-compose.bridge.yml exec -T bridge rm -f /state/followups.json
+docker compose -f D:\chatwoot\docker-compose.bridge.yml restart bridge
+```
+
+Careful: this makes every currently-due conversation remind again.
+
+# Which labels send Meta events
+
+`CAPI_EVENT_LABELS` in `bridge/.env` is an **allowlist**. Only the labels named
+there become Meta events; every other label is logged as `not in allowlist` and
+ignored.
+
+This exists because the bridge used to turn *any* label into a custom event,
+so the reminder job's internal `follow-up-due` label was reported to Meta as a
+conversion.
+
+It **fails closed**: an empty or missing key sends nothing at all and logs an
+`error` line at startup. Ignored labels are not recorded as sent, so adding one
+to the allowlist later lets it fire.
+
+# Lead source tracking
+
+`referral.js` captures Meta Click-to-WhatsApp referral data from
+`message_created` webhooks. Webhook id 2 is subscribed to both
+`conversation_updated` and `message_created`; `message_created` is routed
+straight to this module and never reaches the CAPI label logic.
+
+## What is stored where
+
+| Field | Lives on | From |
+| --- | --- | --- |
+| `lead_source` | contact | derived from the referral |
+| `fb_ad_id` | conversation | `referral.source_id` |
+| `ctwa_clid` | conversation | `referral.ctwa_clid`, raw |
+| `fb_ad_source_url` | conversation | `referral.source_url` |
+
+The ad fields are on the **conversation** on purpose: one contact can click
+several ads over time, and on the contact each click would overwrite the last,
+so a later conversion would be attributed to the wrong ad.
+
+## lead_source mapping
+
+1. `source_url` contains `instagram.com` → **Instagram** (checked first: an
+   Instagram-placed CTWA ad still arrives as `source_type: "ad"`, and the URL
+   is the only thing that distinguishes it)
+2. `source_type: "ad"` → **Facebook Ads**
+3. `source_type: "post"` → **Facebook Organic**
+4. anything else → **Other**
+
+**An existing `lead_source` is never overwritten.** An agent's own choice wins;
+the ad fields are still recorded. For everything that is not a CTWA ad, agents
+pick `lead_source` from the dropdown by hand.
+
+## Two gotchas worth remembering
+
+- `POST /conversations/{id}/custom_attributes` **replaces** the whole hash
+  unless `merge: true` is sent. Without it, writing an ad field would wipe
+  `follow_up_date` and silently break the reminder job. The client always sends
+  `merge: true`.
+- `PATCH /contacts/{id}` merges server side, so it does not have this problem.
+- `contacts#show` and `contacts#update` are not on the agent-bot allowlist, so
+  they use `CHATWOOT_ADMIN_TOKEN`. The conversation write uses the bot token.
+
+`ctwa_clid` is never written to the log, only reported as present or absent.
+
+## Testing without a WhatsApp inbox
+
+Referral data only arrives on a `Channel::Whatsapp` inbox. To exercise the path
+without one, `setup\test_referral_webhook.js` builds a synthetic signed
+`message_created` payload and posts it to the bridge from inside the container,
+so the webhook secret never leaves it:
+
+```powershell
+Get-Content D:\chatwoot\setup\test_referral_webhook.js -Raw | docker compose -f D:\chatwoot\docker-compose.bridge.yml exec -T bridge node - ad
+```
+
+Scenarios: `ad`, `instagram`, `post`, `plain`.
+
+## A benign feedback loop
+
+Writing conversation custom attributes makes Chatwoot dispatch
+`conversation_updated`, which comes back to the bridge. It is harmless: the
+label allowlist filters internal labels and the duplicate store covers the rest,
+so nothing is sent twice. Expect to see those extra lines in the log.
+
+# Sales ledger
+
+`ledger.js` writes one durable row per confirmed sale to a SQLite database at
+`/state/sales.db`, on the same `bridge_state` volume as the other state files.
+
+Why a ledger rather than deriving the report from Chatwoot on demand: Chatwoot
+does not record **who** added a label (`taggings.tagger_id` is nil), and a
+label's `created_at` is lost when the label is removed and re-added. So "which
+agent sold this, and on what day" can only be captured at the moment of
+confirmation.
+
+SQLite comes from Node's built-in `node:sqlite` - no npm package and no
+database credentials. The container runs with
+`--no-warnings=ExperimentalWarning` to silence its experimental notice; every
+other warning still prints.
+
+## The rule
+
+Evaluated from the whole label array on every `conversation_updated`, not from
+"which label was just added". That makes it idempotent and self-healing - it
+survives replays and missed webhooks:
+
+- `cancelled` present → status `cancelled`
+- otherwise → status `confirmed`
+
+When both labels are present, `cancelled` wins; Chatwoot does not record label
+order, so there is nothing to infer intent from. A `cancelled` label on a
+conversation that was never confirmed is ignored and logged. Removing
+`confirmed` does **not** delete the row - a sale is not undone by a label edit.
+
+**Never double count** is a storage guarantee, not application logic:
+`conversation_id` is the PRIMARY KEY and the insert is
+`ON CONFLICT DO NOTHING`.
+
+## Independent of the Meta path
+
+The ledger reads the full label array and consults neither
+`CAPI_EVENT_LABELS` nor the duplicate store, and both directions are wrapped in
+`try/catch`. A sale is recorded when the Meta send fails, when `TEST_MODE` or
+`DRY_RUN` is on, when the contact has no phone or email to hash, and even if
+`confirmed` were removed from the CAPI allowlist.
+
+A cancelled row keeps its `value_bdt`, but the report counts value for
+confirmed rows only.
+
+# Sales report
+
+`report.js` serves totals per agent and per lead source, by day / week / month,
+with a date range and CSV export of every row.
+
+## Where it listens
+
+A **separate** port, `REPORT_PORT` (3100), published in
+`docker-compose.bridge.yml` as `127.0.0.1:3100` only. The webhook port 3000
+stays unpublished, so even a mistake in the login below cannot expose the
+webhook surface.
+
+Loopback binding is the real protection - the internet cannot reach this at
+all. The login protects against anything else on this machine and is what would
+make it safe behind a reverse proxy later. **On a VPS this needs HTTPS and a
+real proxy**; plain HTTP is acceptable here only because the traffic never
+leaves the machine.
+
+Note: `docker` binds the host port even when the app inside refuses to listen,
+so a port scan shows 3100 open. Nothing answers it - the connection is closed
+immediately.
+
+## Fail closed
+
+With no `REPORT_PASSWORD`, or one shorter than 12 characters, the listener
+**refuses to start** and logs an `error`. The ledger keeps recording sales
+regardless; the report is a view, not the record.
+
+```powershell
+# set REPORT_PASSWORD in bridge/.env yourself, then:
+docker compose -f D:\chatwoot\docker-compose.bridge.yml up -d --force-recreate bridge
+```
+
+Then open http://127.0.0.1:3100 and log in as `REPORT_USER`.
+
+## Login throttling
+
+After `REPORT_MAX_FAILURES` (5) failed logins, that IP is blocked for
+`REPORT_BLOCK_MINUTES` (15) and gets HTTP 429 with `Retry-After`. Counters are
+per IP, cleared by a successful login, and held in memory - a restart clears
+them, which is acceptable for a loopback-only page and avoids another state
+file. `X-Forwarded-For` is deliberately ignored: nothing proxies this listener,
+so trusting it would let a caller dodge the block.
+
+Passwords are compared with a constant-time digest comparison, and both the
+user and the password are always checked so neither fails faster.
+
+## Checking on it
+
+`/healthz` on the internal port carries `ledger` and `report` blocks, including
+`report.refused_reason` when the listener declined to start.
+
+## Resetting the ledger
+
+```powershell
+docker compose -f D:\chatwoot\docker-compose.bridge.yml exec -T bridge sh -c "rm -f /state/sales.db /state/sales.db-wal /state/sales.db-shm"
+docker compose -f D:\chatwoot\docker-compose.bridge.yml restart bridge
+```
+
+This destroys the sales history and it cannot be recovered from Chatwoot - the
+confirmation dates and the assignee-at-the-time are not stored anywhere else.
