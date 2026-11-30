@@ -11,7 +11,7 @@
 # .setup_done there so it does not repeat itself, and .setup_credentials with
 # the three tokens it creates. Without persistence it simply runs again, which
 # is harmless - every step is idempotent.
-FROM chatwoot/chatwoot:v4.20.2
+FROM chatwoot/chatwoot:v4.20.2-ce
 
 COPY auto_setup.rb /app/setup/auto_setup.rb
 
