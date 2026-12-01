@@ -60,7 +60,64 @@
       note_too_long: `নোট ${L ? L.FOLLOW_UP_NOTE_MAX : 500} অক্ষরের বেশি হতে পারবে না।`
     },
 
-    callLink: 'ফোন কল করুন (ডায়ালারে খুলবে)',
+    // WhatsApp call permission (Phase 1). This box only asks for permission and
+    // shows the answer; it does not place a call, and says so.
+    callNone: 'অনুমতি নেই',
+    callTemporary: (when) => `সাময়িক অনুমতি আছে (মেয়াদ: ${when})`,
+    callTemporaryNoDate: 'সাময়িক অনুমতি আছে',
+    callPermanent: 'স্থায়ী অনুমতি আছে',
+    callUnknown: 'অনুমতির অবস্থা জানা যায়নি',
+    callLastRequested: (when) => `শেষ অনুরোধ: ${when}`,
+    callConfirm:
+      'ক্রেতার WhatsApp-এ এখনই একটি কল-অনুমতির অনুরোধ যাবে। একই ক্রেতাকে একদিনে একবারের বেশি পাঠানো যায় না। পাঠাবেন?',
+    callConfirmTemplate:
+      '২৪ ঘণ্টা পার হয়ে গেছে, তাই আগে থেকে অনুমোদিত template দিয়ে অনুরোধ যাবে। একই ক্রেতাকে একদিনে একবারের বেশি পাঠানো যায় না। পাঠাবেন?',
+    callHint:
+      'এখান থেকে এখনো WhatsApp কল করা যায় না। শুধু অনুমতি চাওয়া আর তার অবস্থা দেখা যায়। কল করতে নিচের সাধারণ ফোন কল ব্যবহার করুন।',
+    callSent: 'কল-অনুমতির অনুরোধ পাঠানো হয়েছে। ক্রেতা উত্তর দিলে "রিফ্রেশ" চেপে অবস্থা দেখুন।',
+    callMetaUnavailable: 'Meta থেকে অবস্থা আনা যায়নি; শুধু এই সিস্টেমের সীমা দেখে সিদ্ধান্ত হচ্ছে।',
+    callBlocked: {
+      permanent: 'স্থায়ী অনুমতি আছে, নতুন অনুরোধ লাগবে না।',
+      limit: (when) => `এই ক্রেতাকে এখন আর অনুরোধ পাঠানো যায় না (Meta-র সীমা পূর্ণ)।${when ? ` আবার পাঠানো যাবে ${when}।` : ''}`,
+      cooldown: (when) => `এই ক্রেতাকে সম্প্রতি অনুরোধ পাঠানো হয়েছে।${when ? ` আবার পাঠানো যাবে ${when}।` : ''}`,
+      window_closed: '২৪ ঘণ্টা পার হয়ে গেছে এবং template সেট করা নেই, তাই অনুরোধ পাঠানো যাবে না।'
+    },
+    callErrors: {
+      no_session: 'লগইনের মেয়াদ শেষ বা লগইন তথ্য নেই। Chatwoot পেজ রিলোড করে আবার লগইন করুন।',
+      session_rejected: 'লগইনের মেয়াদ শেষ বা এই কনভারসেশন দেখার অনুমতি নেই। Chatwoot পেজ রিলোড করুন।',
+      feature_disabled: 'এই সুবিধা এখন বন্ধ আছে।',
+      conversation_not_found: 'কনভারসেশন পাওয়া যায়নি।',
+      not_whatsapp: 'এটা WhatsApp কনভারসেশন নয়।',
+      wrong_inbox: 'এই ইনবক্সের নম্বর দিয়ে কল-অনুরোধ সেট করা নেই।',
+      no_phone: 'ক্রেতার ফোন নম্বর নেই বা ঠিক নয়।',
+      limit: 'এই ক্রেতাকে এখন আর অনুরোধ পাঠানো যায় না (সীমা পূর্ণ)।',
+      cooldown: 'এই ক্রেতাকে সম্প্রতি অনুরোধ পাঠানো হয়েছে। পরে আবার চেষ্টা করুন।',
+      already_permanent: 'স্থায়ী অনুমতি আছে, অনুরোধ লাগবে না।',
+      window_closed: '২৪ ঘণ্টা পার হয়ে গেছে এবং template সেট করা নেই।',
+      rate_limited: 'আপনি অল্প সময়ে অনেক অনুরোধ পাঠিয়েছেন। একটু পরে চেষ্টা করুন।',
+      in_progress: 'অনুরোধ ইতিমধ্যে যাচ্ছে। একটু অপেক্ষা করুন।',
+      uncallable: 'এই নম্বরে কল-অনুরোধ পাঠানো যায় না (WhatsApp বা অ্যাপের ভার্সন সমর্থিত নয়)।',
+      old_app: 'ক্রেতার WhatsApp অ্যাপ পুরোনো, অনুরোধ পৌঁছায়নি।',
+      not_allowed_recipient: 'এই নম্বর অনুমোদিত তালিকায় নেই।',
+      calling_not_enabled: 'এই নম্বরে Meta-তে calling চালু নেই।',
+      messaging_limit: 'Meta-র messaging limit ২,০০০-এর কম, তাই calling চালু করা যায়নি।',
+      not_available: 'এই নম্বরে এখন কল-অনুরোধ পাঠানো যাচ্ছে না।',
+      quality: 'এই নম্বরে এখন কল-অনুরোধ পাঠানো যাচ্ছে না (Meta-র মান-সীমা)।',
+      meta_auth: 'Meta-র access token ঠিক নেই। অ্যাডমিনকে জানান।',
+      meta_error: 'Meta অনুরোধটি নেয়নি। একটু পরে আবার চেষ্টা করুন।',
+      chatwoot_unreachable: 'Chatwoot-এর সাথে যোগাযোগ করা যায়নি। একটু পরে আবার চেষ্টা করুন।',
+      chatwoot_mismatch: 'Chatwoot থেকে ভুল কনভারসেশনের তথ্য এসেছে। পেজ রিলোড করুন।',
+      wrong_account: 'এই কনভারসেশন এই CRM অ্যাকাউন্টের নয়।',
+      network: 'Meta-র সাথে যোগাযোগ করা যায়নি। একটু পরে আবার চেষ্টা করুন।',
+      invalid_parameter: 'Meta এই নম্বর বা তথ্য নেয়নি।',
+      internal_error: 'সার্ভারে সমস্যা হয়েছে। একটু পরে আবার চেষ্টা করুন।',
+      cross_origin: 'অনুরোধটি ঠিক নয়। পেজ রিলোড করে আবার চেষ্টা করুন।',
+      bad_request: 'অনুরোধটি ঠিক নয়। পেজ রিলোড করে আবার চেষ্টা করুন।',
+      bad_content_type: 'অনুরোধটি ঠিক নয়। পেজ রিলোড করে আবার চেষ্টা করুন।',
+      too_large: 'অনুরোধটি ঠিক নয়। পেজ রিলোড করে আবার চেষ্টা করুন।'
+    },
+
+    callLink: 'সাধারণ ফোন কল (ডায়ালারে খুলবে)',
     waLink: 'WhatsApp চ্যাট খুলুন',
     contactHint:
       'এগুলো CRM-এর ভেতরের WhatsApp কল নয়। লিংক আপনার ফোনের ডায়ালার বা WhatsApp অ্যাপে খুলবে।',
@@ -112,7 +169,15 @@
     followClear: $('follow-clear'),
     followHint: $('follow-hint'),
     contactLinks: $('contact-links'),
-    contactHint: $('contact-hint')
+    contactHint: $('contact-hint'),
+    waCall: $('wa-call'),
+    waCallStatus: $('wa-call-status'),
+    waCallRequest: $('wa-call-request'),
+    waCallConfirm: $('wa-call-confirm'),
+    waCallConfirmText: $('wa-call-confirm-text'),
+    waCallConfirmGo: $('wa-call-confirm-go'),
+    waCallConfirmCancel: $('wa-call-confirm-cancel'),
+    waCallHint: $('wa-call-hint')
   };
 
   const state = {
@@ -125,6 +190,9 @@
     accountLabels: null,
     accountLabelsFailed: false,
     pendingStage: null,
+    // the bridge's answer about WhatsApp call permission, or null (feature off,
+    // not a WhatsApp conversation, or the bridge did not answer: show nothing)
+    callPerm: null,
     busy: false,
     // true while the agent has typed something that is not saved yet; a
     // context message from the dashboard must not overwrite it
@@ -177,8 +245,15 @@
       throw httpError(0);
     }
     const raw = await response.text();
-    if (!response.ok) throw httpError(response.status);
-    return L.parseResponseBody(raw);
+    const body = L.parseResponseBody(raw);
+    if (!response.ok) {
+      // The body is kept only so the bridge's own error CODE can be read; its
+      // text is never shown.
+      const error = httpError(response.status);
+      error.body = body;
+      throw error;
+    }
+    return body;
   }
 
   // Runs one action at a time, shows what went wrong in plain words, and
@@ -212,6 +287,7 @@
     els.orderSave.disabled = state.busy || noContact;
     els.followDate.disabled = state.busy;
     els.followNote.disabled = state.busy;
+    els.waCallRequest.disabled = state.busy || !callRequestAllowed();
     document.getElementById('app').classList.toggle('busy', state.busy);
   }
 
@@ -296,6 +372,55 @@
     els.contactHint.textContent = links.wa ? TEXT.contactHint : `${TEXT.contactHint} ${TEXT.waNoCountry}`;
   }
 
+  // --- WhatsApp call permission (Phase 1) -------------------------------------
+
+  function callRequestAllowed() {
+    return Boolean(state.callPerm && state.callPerm.enabled && state.callPerm.canRequest);
+  }
+
+  function callErrorText(code) {
+    return TEXT.callErrors[code] || TEXT.errors[code] || TEXT.errors.unknown;
+  }
+
+  function callStatusText(view) {
+    let text = TEXT.callUnknown;
+    if (view.status === 'no_permission') text = TEXT.callNone;
+    else if (view.status === 'permanent') text = TEXT.callPermanent;
+    else if (view.status === 'temporary') {
+      text = view.expiresAt ? TEXT.callTemporary(L.formatDhakaTime(view.expiresAt)) : TEXT.callTemporaryNoDate;
+    }
+    if (view.lastRequestedAt) text += ` · ${TEXT.callLastRequested(L.formatDhakaTime(view.lastRequestedAt))}`;
+    return text;
+  }
+
+  function callBlockedText(view) {
+    const when = L.formatDhakaTime(view.retryAt);
+    if (view.blocked === 'permanent') return TEXT.callBlocked.permanent;
+    if (view.blocked === 'limit') return TEXT.callBlocked.limit(when);
+    if (view.blocked === 'cooldown') return TEXT.callBlocked.cooldown(when);
+    if (view.blocked === 'window_closed') return TEXT.callBlocked.window_closed;
+    return '';
+  }
+
+  function renderCallPermission() {
+    const view = state.callPerm;
+    const show = Boolean(view && view.enabled && state.ctx && L.supportsCallPermission(state.ctx.channel));
+    els.waCall.hidden = !show;
+    if (!show) {
+      els.waCallConfirm.hidden = true;
+      return;
+    }
+
+    els.waCallStatus.className = `badge ${view.status}`;
+    els.waCallStatus.textContent = callStatusText(view);
+    els.waCallHint.textContent = [
+      callBlockedText(view),
+      view.metaUnavailable ? TEXT.callMetaUnavailable : '',
+      TEXT.callHint
+    ].filter(Boolean).join(' ');
+    els.waCallRequest.disabled = state.busy || !view.canRequest;
+  }
+
   function renderAll() {
     renderStages();
     renderStageHint();
@@ -303,6 +428,7 @@
     renderLabels();
     renderFollowUp();
     renderContact();
+    renderCallPermission();
     applyBusy();
   }
 
@@ -519,6 +645,71 @@
 
   // --- talking to the dashboard ------------------------------------------------------
 
+  // --- WhatsApp call permission: asking the bridge ----------------------------------
+
+  // Asks the bridge (same origin, same session headers) for the permission
+  // state. Anything but a clear "enabled" answer leaves the box hidden, so with
+  // the feature off, or an older bridge, the panel is exactly as before.
+  async function loadCallPermission() {
+    const ctx = state.ctx;
+    if (!ctx || !L.supportsCallPermission(ctx.channel)) {
+      state.callPerm = null;
+      renderCallPermission();
+      return;
+    }
+
+    let view = null;
+    try {
+      const answer = await api(L.buildRequest('callPermissionStatus', {
+        accountId: ctx.accountId,
+        conversationId: ctx.conversationId
+      }));
+      view = L.describeCallPermission(answer);
+    } catch {
+      view = null;
+    }
+    if (!stillCurrent(ctx)) return;
+    state.callPerm = view && view.enabled ? view : null;
+    renderCallPermission();
+    applyBusy();
+  }
+
+  function onCallRequest() {
+    if (!callRequestAllowed()) return;
+    els.waCallConfirmText.textContent = state.callPerm.windowOpen ? TEXT.callConfirm : TEXT.callConfirmTemplate;
+    els.waCallConfirm.hidden = false;
+  }
+
+  function onCallCancel() {
+    els.waCallConfirm.hidden = true;
+  }
+
+  // The customer's number is never sent from here: the bridge reads it from
+  // Chatwoot. This only names the conversation.
+  function onCallSend() {
+    const ctx = state.ctx;
+    els.waCallConfirm.hidden = true;
+    if (!ctx || !callRequestAllowed()) return;
+
+    run(async () => {
+      try {
+        await api(L.buildRequest('callPermissionRequest', {
+          accountId: ctx.accountId,
+          conversationId: ctx.conversationId
+        }));
+      } catch (error) {
+        if (stillCurrent(ctx)) {
+          setStatus('error', callErrorText(L.describeCallError(error && error.status, error && error.body)));
+          await loadCallPermission();
+        }
+        return;
+      }
+      if (!stillCurrent(ctx)) return;
+      setStatus('ok', TEXT.callSent);
+      await loadCallPermission();
+    });
+  }
+
   function requestContext() {
     // Same origin as the dashboard, so the target origin is exact, not '*'.
     window.parent.postMessage(L.HANDSHAKE_MESSAGE, window.location.origin);
@@ -546,6 +737,7 @@
 
     if (!sameConversation) {
       state.dirty = { order: false, followDate: false, followNote: false };
+      state.callPerm = null;
       hideConfirm();
     }
 
@@ -553,7 +745,10 @@
     els.main.hidden = false;
     renderAll();
 
-    if (first || !sameConversation) loadLabels();
+    if (first || !sameConversation) {
+      loadLabels();
+      loadCallPermission();
+    }
   }
 
   function onMessage(event) {
@@ -566,8 +761,10 @@
     state.dirty = { order: false, followDate: false, followNote: false };
     hideConfirm();
     setStatus('', '');
+    els.waCallConfirm.hidden = true;
     requestContext();
     loadLabels();
+    loadCallPermission();
   }
 
   // --- start ----------------------------------------------------------------------------
@@ -591,6 +788,9 @@
     els.confirmGo.addEventListener('click', onConfirmGo);
     els.confirmFix.addEventListener('click', onConfirmFix);
     els.refresh.addEventListener('click', onRefresh);
+    els.waCallRequest.addEventListener('click', onCallRequest);
+    els.waCallConfirmGo.addEventListener('click', onCallSend);
+    els.waCallConfirmCancel.addEventListener('click', onCallCancel);
 
     window.addEventListener('message', onMessage);
 

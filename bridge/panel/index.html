@@ -61,6 +61,24 @@
 
       <section class="card" aria-labelledby="h-contact">
         <h2 id="h-contact">যোগাযোগ</h2>
+
+        <!-- WhatsApp call permission (Phase 1). Hidden unless the bridge says the
+             feature is on and this is a WhatsApp conversation. It only asks for
+             permission and shows the answer; it does not place a call. -->
+        <div id="wa-call" class="wa-call" hidden>
+          <h3 id="h-wa-call">WhatsApp কল-অনুমতি</h3>
+          <p id="wa-call-status" class="badge"></p>
+          <button id="wa-call-request" type="button" class="btn primary">কল-অনুমতি চান</button>
+          <div id="wa-call-confirm" class="confirm" role="alert" hidden>
+            <p id="wa-call-confirm-text"></p>
+            <div class="row">
+              <button id="wa-call-confirm-go" type="button" class="btn primary">পাঠান</button>
+              <button id="wa-call-confirm-cancel" type="button" class="btn">বাতিল</button>
+            </div>
+          </div>
+          <p id="wa-call-hint" class="hint"></p>
+        </div>
+
         <div id="contact-links" class="links"></div>
         <p id="contact-hint" class="hint"></p>
       </section>

@@ -80,6 +80,10 @@ class FakeElement {
   click() { this.emit('click'); }
 }
 
+// What the bridge answers for the WhatsApp call-permission box unless a test
+// replaces it: the feature is off, so the box stays hidden.
+const BRIDGE_OFF = () => ({ status: 200, body: JSON.stringify({ enabled: false }) });
+
 function bootPanel({ cookie = COOKIE, standalone = false } = {}) {
   // Every element with an id in the real index.html exists in the fake page.
   const all = [];
@@ -108,12 +112,14 @@ function bootPanel({ cookie = COOKIE, standalone = false } = {}) {
     parentWindow,
     serverLabels: ['order'],
     handler: null,
+    bridge: BRIDGE_OFF,
     windowListeners: {}
   };
 
   // What Chatwoot answers, unless a test replaces it.
   harness.handler = (call) => {
     const { method, url, body } = call;
+    if (url.startsWith('/panel/api/')) return harness.bridge(call);
     if (method === 'GET' && url.endsWith('/labels') && !url.includes('/conversations/')) {
       return { status: 200, body: JSON.stringify({ payload: [
         { id: 1, title: 'order', color: '#1F93FF' },
@@ -341,12 +347,17 @@ test('clicking the stage that is already chosen writes nothing', async () => {
   assert.equal(panel.fetchLog.length, before);
 });
 
-test('every request goes to a relative /api/ path', async () => {
+test('every request goes to a relative path on this origin: Chatwoot\'s /api/ or the bridge\'s call-permission route', async () => {
   const panel = await readyPanel();
   panel.stageButtons()[stageIndex.Lost].click();
   await settle();
   assert.ok(panel.fetchLog.length >= 3);
-  for (const call of panel.fetchLog) assert.match(call.url, /^\/api\/v1\/accounts\/1\//);
+  for (const call of panel.fetchLog) {
+    assert.match(
+      call.url,
+      /^(\/api\/v1\/accounts\/1\/|\/panel\/api\/whatsapp\/call-permission(\?account_id=1&conversation_id=42)?$)/
+    );
+  }
 });
 
 // --- 4. Converted and the order value ----------------------------------------------------------
@@ -859,4 +870,387 @@ test('data from Chatwoot is shown as text, never as HTML', async () => {
 
   assert.equal(panel.ids('contact-name').textContent, hostile);
   assert.ok(panel.chips().some((chip) => chip.textContent.includes(hostile)));
+});
+
+// --- 10. WhatsApp call permission (Phase 1) ----------------------------------------------------------------------
+//
+// The box only asks for permission and shows the answer. The bridge is replaced
+// by a fake; the panel must never send a phone number, only the conversation.
+
+const CALL_PATH = '/panel/api/whatsapp/call-permission';
+const answerWith = (view) => ({ status: 200, body: JSON.stringify(view) });
+
+function bridgeView(edit) {
+  const view = {
+    enabled: true,
+    permission: { status: 'no_permission', expiresAt: null },
+    canRequest: true,
+    blocked: null,
+    retryAt: null,
+    replyWindow: { open: true, template: false },
+    lastRequestedAt: null,
+    meta: 'ok',
+    metaError: null
+  };
+  if (edit) edit(view);
+  return view;
+}
+
+// A fake bridge: answers GET with `view`, records every POST, and answers a POST
+// with `postResult` (or a success that moves the view to "just asked").
+function fakeBridge(view) {
+  const bridge = {
+    view,
+    gets: [],
+    posts: [],
+    postResult: null
+  };
+  bridge.handler = (call) => {
+    if (call.method === 'GET') {
+      bridge.gets.push(call);
+      return answerWith(bridge.view);
+    }
+    bridge.posts.push(call);
+    if (bridge.postResult) return bridge.postResult;
+    bridge.view = bridgeView((v) => {
+      v.canRequest = false;
+      v.blocked = 'cooldown';
+      v.retryAt = Date.UTC(2026, 11, 2, 6, 0);
+      v.lastRequestedAt = Date.UTC(2026, 11, 1, 6, 0);
+    });
+    return { status: 200, body: JSON.stringify({ ok: true, mode: 'free_form', noted: true }) };
+  };
+  return bridge;
+}
+
+async function readyCallPanel(view, edit, options) {
+  const bridge = fakeBridge(view);
+  const panel = bootPanel(options);
+  panel.bridge = bridge.handler;
+  panel.deliverContext(contextData(edit));
+  await settle();
+  return { panel, bridge };
+}
+
+const callButtons = (panel) => ({
+  request: panel.ids('wa-call-request'),
+  go: panel.ids('wa-call-confirm-go'),
+  cancel: panel.ids('wa-call-confirm-cancel'),
+  confirm: panel.ids('wa-call-confirm')
+});
+
+test('with the feature off the call box stays hidden and the honest links remain', async () => {
+  const panel = await readyPanel(); // the default fake bridge says {"enabled": false}
+
+  assert.equal(panel.ids('wa-call').hidden, true);
+  const asked = panel.fetchLog.filter((call) => call.url.startsWith('/panel/api/'));
+  assert.equal(asked.length, 1, 'the panel asks the bridge once');
+  assert.equal(asked[0].method, 'GET');
+  assert.equal(asked[0].url, `${CALL_PATH}?account_id=1&conversation_id=42`);
+  assert.equal(asked[0].headers['access-token'], 'tok-123');
+  assert.equal(asked[0].headers.uid, 'agent@example.com');
+  assert.equal(asked[0].credentials, 'same-origin');
+
+  const links = panel.ids('contact-links').children;
+  assert.equal(links.length, 2);
+  assert.equal(links[0].href, 'tel:+8801712345678');
+  assert.equal(links[1].href, 'https://wa.me/8801712345678');
+});
+
+test('a bridge that is older, broken or unreachable leaves the box hidden and the rest working', async () => {
+  for (const bridge of [
+    () => ({ status: 404, body: '' }),
+    () => ({ status: 500, body: '<html>boom</html>' }),
+    () => ({ status: 200, body: 'not json' }),
+    () => ({ status: 200, body: '{"enabled":"yes"}' }),
+    () => { throw new Error('connection refused'); }
+  ]) {
+    const panel = bootPanel();
+    panel.bridge = bridge;
+    panel.deliverContext(contextData());
+    await settle();
+
+    assert.equal(panel.ids('wa-call').hidden, true);
+    assert.equal(panel.ids('main').hidden, false);
+    assert.equal(panel.stageButtons().length, 5);
+    assert.equal(panel.status().textContent, '', 'no error is shown for a box that is simply off');
+  }
+});
+
+test('a conversation that is not WhatsApp never asks the bridge', async () => {
+  for (const channel of ['Channel::FacebookPage', 'Channel::Email', '']) {
+    const { panel } = await readyCallPanel(bridgeView(), (d) => { d.conversation.channel = channel; });
+    assert.equal(panel.fetchLog.filter((call) => call.url.startsWith('/panel/api/')).length, 0, channel);
+    assert.equal(panel.ids('wa-call').hidden, true, channel);
+  }
+});
+
+test('the WhatsApp channel is also found at conversation.meta.channel, where real Chatwoot puts it', async () => {
+  const { panel, bridge } = await readyCallPanel(bridgeView(), (d) => {
+    delete d.conversation.channel;
+    d.conversation.meta.channel = 'Channel::Whatsapp';
+  });
+  assert.equal(bridge.gets.length, 1);
+  assert.equal(panel.ids('wa-call').hidden, false);
+});
+
+test('no permission yet: the box says so, the button is on, and it says no call can be placed here yet', async () => {
+  const { panel } = await readyCallPanel(bridgeView());
+
+  assert.equal(panel.ids('wa-call').hidden, false);
+  assert.equal(panel.ids('wa-call-status').textContent, 'অনুমতি নেই');
+  assert.equal(panel.ids('wa-call-status').className, 'badge no_permission');
+  assert.equal(callButtons(panel).request.disabled, false);
+  assert.match(panel.ids('wa-call-hint').textContent, /এখনো WhatsApp কল করা যায় না/);
+  assert.equal(callButtons(panel).confirm.hidden, true);
+});
+
+test('a temporary permission shows its expiry in Dhaka time, and the last request', async () => {
+  const { panel } = await readyCallPanel(bridgeView((v) => {
+    v.permission = { status: 'temporary', expiresAt: Date.UTC(2026, 11, 8, 6, 0) };
+    v.lastRequestedAt = Date.UTC(2026, 11, 1, 3, 30);
+  }));
+
+  const text = panel.ids('wa-call-status').textContent;
+  assert.match(text, /সাময়িক অনুমতি আছে/);
+  assert.ok(text.includes('2026-12-08 12:00'), text);
+  assert.ok(text.includes('শেষ অনুরোধ: 2026-12-01 09:30'), text);
+  assert.equal(panel.ids('wa-call-status').className, 'badge temporary');
+});
+
+test('a permanent permission: shown, and no new request can be started', async () => {
+  const { panel } = await readyCallPanel(bridgeView((v) => {
+    v.permission = { status: 'permanent', expiresAt: null };
+    v.canRequest = false;
+    v.blocked = 'permanent';
+  }));
+
+  assert.equal(panel.ids('wa-call-status').textContent, 'স্থায়ী অনুমতি আছে');
+  assert.equal(callButtons(panel).request.disabled, true);
+  assert.match(panel.ids('wa-call-hint').textContent, /নতুন অনুরোধ লাগবে না/);
+});
+
+test('a recent request or a full Meta limit disables the button and says when it can be sent again', async () => {
+  const cooldown = await readyCallPanel(bridgeView((v) => {
+    v.canRequest = false;
+    v.blocked = 'cooldown';
+    v.retryAt = Date.UTC(2026, 11, 2, 6, 0);
+  }));
+  assert.equal(callButtons(cooldown.panel).request.disabled, true);
+  assert.ok(cooldown.panel.ids('wa-call-hint').textContent.includes('2026-12-02 12:00'));
+  assert.match(cooldown.panel.ids('wa-call-hint').textContent, /সম্প্রতি অনুরোধ পাঠানো হয়েছে/);
+
+  const limit = await readyCallPanel(bridgeView((v) => {
+    v.canRequest = false;
+    v.blocked = 'limit';
+    v.retryAt = Date.UTC(2026, 11, 5, 6, 0);
+  }));
+  assert.equal(callButtons(limit.panel).request.disabled, true);
+  assert.ok(limit.panel.ids('wa-call-hint').textContent.includes('2026-12-05 12:00'));
+  assert.match(limit.panel.ids('wa-call-hint').textContent, /Meta-র সীমা পূর্ণ/);
+});
+
+test('after 24 hours with no template set, the button is off and the reason is given', async () => {
+  const { panel } = await readyCallPanel(bridgeView((v) => {
+    v.canRequest = false;
+    v.blocked = 'window_closed';
+    v.replyWindow = { open: false, template: false };
+  }));
+  assert.equal(callButtons(panel).request.disabled, true);
+  assert.match(panel.ids('wa-call-hint').textContent, /template সেট করা নেই/);
+});
+
+test('when Meta could not be asked, the box says the decision is on this system\'s own limits only', async () => {
+  const { panel } = await readyCallPanel(bridgeView((v) => {
+    v.permission = { status: 'unknown', expiresAt: null };
+    v.meta = 'unavailable';
+    v.metaError = 'network';
+  }));
+  assert.equal(panel.ids('wa-call-status').textContent, 'অনুমতির অবস্থা জানা যায়নি');
+  assert.match(panel.ids('wa-call-hint').textContent, /Meta থেকে অবস্থা আনা যায়নি/);
+});
+
+test('pressing the button asks first and sends nothing; cancel sends nothing either', async () => {
+  const { panel, bridge } = await readyCallPanel(bridgeView());
+  const b = callButtons(panel);
+
+  b.request.click();
+  await settle();
+  assert.equal(b.confirm.hidden, false);
+  assert.match(panel.ids('wa-call-confirm-text').textContent, /একদিনে একবারের বেশি/);
+  assert.equal(bridge.posts.length, 0);
+
+  b.cancel.click();
+  await settle();
+  assert.equal(b.confirm.hidden, true);
+  assert.equal(bridge.posts.length, 0);
+});
+
+test('confirming sends exactly one POST naming only the conversation, never a phone number', async () => {
+  const { panel, bridge } = await readyCallPanel(bridgeView());
+  const b = callButtons(panel);
+
+  b.request.click();
+  b.go.click();
+  await settle();
+
+  assert.equal(bridge.posts.length, 1);
+  const post = bridge.posts[0];
+  assert.equal(post.method, 'POST');
+  assert.equal(post.url, CALL_PATH);
+  assert.deepEqual(post.body, { account_id: 1, conversation_id: 42 });
+  assert.equal(post.headers['access-token'], 'tok-123');
+  assert.equal(post.headers['content-type'], 'application/json');
+  assert.equal(post.credentials, 'same-origin');
+  assert.equal(JSON.stringify(post).includes('01712345678'), false, 'the number must not be sent from the browser');
+
+  assert.equal(b.confirm.hidden, true);
+  assert.equal(panel.status().className, 'status ok');
+  assert.match(panel.status().textContent, /অনুরোধ পাঠানো হয়েছে/);
+  assert.equal(bridge.gets.length, 2, 'the state is read again after sending');
+  assert.equal(b.request.disabled, true, 'the new answer is "asked recently", so the button is off');
+  assert.ok(panel.ids('wa-call-status').textContent.includes('শেষ অনুরোধ: 2026-12-01 12:00'));
+});
+
+test('a double click on "send" sends once', async () => {
+  const { panel, bridge } = await readyCallPanel(bridgeView());
+  const b = callButtons(panel);
+
+  b.request.click();
+  b.go.click();
+  b.go.click();
+  await settle();
+
+  assert.equal(bridge.posts.length, 1);
+});
+
+test('"send" does nothing when the bridge says a request is not allowed', async () => {
+  const { panel, bridge } = await readyCallPanel(bridgeView((v) => {
+    v.canRequest = false;
+    v.blocked = 'cooldown';
+    v.retryAt = Date.UTC(2026, 11, 2, 6, 0);
+  }));
+
+  callButtons(panel).request.click();
+  callButtons(panel).go.click();
+  await settle();
+
+  assert.equal(callButtons(panel).confirm.hidden, true);
+  assert.equal(bridge.posts.length, 0);
+});
+
+test('after 24 hours with a template set, the confirmation names the template', async () => {
+  const { panel } = await readyCallPanel(bridgeView((v) => {
+    v.replyWindow = { open: false, template: true };
+  }));
+
+  callButtons(panel).request.click();
+  await settle();
+  assert.match(panel.ids('wa-call-confirm-text').textContent, /template/);
+});
+
+test('a refusal from the bridge is told in words, and the state is read again', async () => {
+  const { panel, bridge } = await readyCallPanel(bridgeView());
+  bridge.postResult = { status: 429, body: JSON.stringify({ error: 'cooldown', retryAt: 1790000000000 }) };
+
+  callButtons(panel).request.click();
+  callButtons(panel).go.click();
+  await settle();
+
+  assert.equal(panel.status().className, 'status error');
+  assert.match(panel.status().textContent, /সম্প্রতি অনুরোধ পাঠানো হয়েছে/);
+  assert.equal(bridge.gets.length, 2);
+  assert.equal(callButtons(panel).request.disabled, false, 'the buttons are unlocked again');
+});
+
+test('every error code the bridge can return has words, and nothing from Meta is shown raw', async () => {
+  const codes = [
+    'no_session', 'session_rejected', 'feature_disabled', 'conversation_not_found', 'not_whatsapp', 'wrong_inbox',
+    'no_phone', 'limit', 'cooldown', 'already_permanent', 'window_closed', 'rate_limited', 'in_progress',
+    'uncallable', 'old_app', 'not_allowed_recipient', 'calling_not_enabled', 'messaging_limit', 'not_available',
+    'quality', 'meta_auth', 'meta_error', 'chatwoot_unreachable', 'chatwoot_mismatch', 'wrong_account', 'network',
+    'invalid_parameter', 'internal_error', 'cross_origin', 'bad_request', 'bad_content_type', 'too_large'
+  ];
+  for (const code of codes) {
+    const { panel, bridge } = await readyCallPanel(bridgeView());
+    bridge.postResult = { status: 400, body: JSON.stringify({ error: code, message: 'RAW META TEXT 8801712345678' }) };
+    callButtons(panel).request.click();
+    callButtons(panel).go.click();
+    await settle();
+
+    const shown = panel.status().textContent;
+    assert.equal(panel.status().className, 'status error', code);
+    assert.ok(shown.length > 10, `${code} has a message`);
+    assert.doesNotMatch(shown, /RAW META TEXT|8801712345678/, code);
+    assert.doesNotMatch(shown, /কিছু একটা ভুল হয়েছে/, `${code} must not fall back to the generic message`);
+  }
+});
+
+test('an unknown error code or a page that is not JSON falls back to the HTTP status words', async () => {
+  const unknown = await readyCallPanel(bridgeView());
+  unknown.bridge.postResult = { status: 500, body: JSON.stringify({ error: 'something_new' }) };
+  callButtons(unknown.panel).request.click();
+  callButtons(unknown.panel).go.click();
+  await settle();
+  assert.match(unknown.panel.status().textContent, /সার্ভারে সমস্যা/);
+
+  const html = await readyCallPanel(bridgeView());
+  html.bridge.postResult = { status: 502, body: '<html>Bad gateway</html>' };
+  callButtons(html.panel).request.click();
+  callButtons(html.panel).go.click();
+  await settle();
+  assert.match(html.panel.status().textContent, /সার্ভারে সমস্যা/);
+});
+
+test('moving to another conversation clears the old box and its open confirmation', async () => {
+  const { panel, bridge } = await readyCallPanel(bridgeView());
+  callButtons(panel).request.click();
+  assert.equal(callButtons(panel).confirm.hidden, false);
+
+  bridge.view = { enabled: false };
+  panel.deliverContext(contextData((d) => { d.conversation.id = 43; }));
+  await settle();
+
+  assert.equal(panel.ids('wa-call').hidden, true);
+  assert.equal(callButtons(panel).confirm.hidden, true);
+  assert.equal(bridge.gets[bridge.gets.length - 1].url, `${CALL_PATH}?account_id=1&conversation_id=43`);
+});
+
+test('refresh asks the bridge again and closes an open confirmation', async () => {
+  const { panel, bridge } = await readyCallPanel(bridgeView());
+  callButtons(panel).request.click();
+
+  panel.ids('refresh').click();
+  await settle();
+
+  assert.equal(bridge.gets.length, 2);
+  assert.equal(callButtons(panel).confirm.hidden, true);
+});
+
+test('a send started in one conversation is not shown on the next one', async () => {
+  const { panel, bridge } = await readyCallPanel(bridgeView());
+  callButtons(panel).request.click();
+  callButtons(panel).go.click(); // conversation 42; the answer is not back yet
+  bridge.view = bridgeView();
+  panel.deliverContext(contextData((d) => { d.conversation.id = 43; }));
+  await settle();
+
+  assert.equal(bridge.posts.length, 1);
+  assert.deepEqual(bridge.posts[0].body, { account_id: 1, conversation_id: 42 });
+  assert.equal(panel.status().textContent.includes('অনুরোধ পাঠানো হয়েছে'), false, 'the success note belongs to conversation 42');
+  assert.equal(panel.ids('wa-call-status').textContent, 'অনুমতি নেই', 'conversation 43 shows its own answer');
+});
+
+test('with no login session the box makes no request at all', async () => {
+  const { panel, bridge } = await readyCallPanel(bridgeView(), undefined, { cookie: 'theme=dark' });
+  assert.equal(bridge.gets.length, 0);
+  assert.equal(panel.ids('wa-call').hidden, true);
+});
+
+test('the call box does not touch the old links: no "WhatsApp call" wording on them', async () => {
+  const { panel } = await readyCallPanel(bridgeView());
+  const links = panel.ids('contact-links').children;
+  assert.equal(links.length, 2);
+  for (const link of links) assert.doesNotMatch(link.textContent, /WhatsApp\s*call/i);
+  assert.match(links[0].textContent, /সাধারণ ফোন কল/);
 });

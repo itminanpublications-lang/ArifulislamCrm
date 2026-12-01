@@ -130,6 +130,63 @@ services:
       # lead-stage events. Leave it.
       - LEAD_EVENT_SOURCE=Ariful Islam CRM
 
+      # ---- WhatsApp call permission (Lead Panel, Phase 1) ------------------
+      # What this does: in a WhatsApp conversation the Lead Panel can ASK the
+      # customer for permission to call them, and shows the answer (none /
+      # temporary until a date / permanent). It does NOT place a call: calling
+      # inside the CRM is a later phase. The panel's plain "ফোন কল" (tel:) and
+      # "WhatsApp চ্যাট" (wa.me) buttons stay as they are.
+      #
+      # It is OFF unless WHATSAPP_CALLS_ENABLED is true AND the token and the
+      # phone number id below are real. While it is off the bridge never talks
+      # to Meta for this and the panel shows no call-permission box.
+      #
+      # Before turning it on, on the Meta side: calling must be enabled for the
+      # number (WhatsApp Manager > the number > Calling), the number must be on
+      # the Cloud API, and its messaging limit must be 2,000 or more. Meta lets
+      # one customer be asked once per 24 hours and twice per 7 days; the bridge
+      # follows the same limits.
+
+      # true = turn it on. Anything else (including CHANGE_ME) = off.
+      - WHATSAPP_CALLS_ENABLED=false
+
+      # Access token for sending WhatsApp messages from that number: a Meta
+      # system-user token with the whatsapp_business_messaging permission. It
+      # may be the same system user as META_ACCESS_TOKEN if that user has this
+      # permission and owns the WhatsApp account. Get it: Meta Business Settings
+      # > Users > System users > your user > Generate token. Never share it.
+      - WHATSAPP_ACCESS_TOKEN=CHANGE_ME
+
+      # The Phone Number ID (a long number; NOT the phone number itself). Get it:
+      # Meta developer dashboard > your app > WhatsApp > API setup > Phone number
+      # ID, or WhatsApp Manager > Phone numbers.
+      - WHATSAPP_PHONE_NUMBER_ID=CHANGE_ME
+
+      # The Chatwoot inbox id of that same WhatsApp number (Chatwoot > Settings >
+      # Inboxes > the inbox, the number in the URL). Only conversations of this
+      # inbox may send a request. Strongly recommended: without it a customer of
+      # ANY WhatsApp inbox would be sent a request from this one number.
+      - WHATSAPP_INBOX_ID=CHANGE_ME
+
+      # Optional. The sentence the customer sees above the "Allow / Don't allow"
+      # buttons. Empty = the built-in Bengali sentence.
+      - WHATSAPP_CALL_PERMISSION_TEXT=
+
+      # Optional. Name of an approved message template that has a call-permission
+      # button (made in WhatsApp Manager > Message templates, with one text
+      # variable in its body). It is used when the customer's last message is
+      # older than 24 hours, because a free-form request is only allowed inside
+      # that window. Empty = no template: outside the window the panel says so
+      # and sends nothing.
+      - WHATSAPP_CALL_PERMISSION_TEMPLATE=
+
+      # Language code of that template, for example en or bn.
+      - WHATSAPP_CALL_PERMISSION_TEMPLATE_LANG=en
+
+      # Where the bridge remembers who was asked and when (only a hash of the
+      # number, never the number). Leave it (inside the bridge_state volume).
+      - WHATSAPP_CALL_PERMISSION_STATE_FILE=/state/call_permission_requests.json
+
       # ---- web server and state -------------------------------------------
 
       # Port of the bridge inside the Docker network. Leave it at 3000: Caddy and

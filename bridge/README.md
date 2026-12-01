@@ -73,7 +73,7 @@ environment variable explained.
 third-party script. Caddy routes `/panel/*` to the bridge and everything else to
 Chatwoot, so the panel is on the same origin as the CRM. That is what will let it use
 the logged-in agent's own Chatwoot session, and it is also why the page must never
-load outside code. Today it is only a placeholder.
+load outside code. It holds the Lead Panel (stage, order value, labels, follow-up, contact links); see the WhatsApp call-permission section below for its one bridge route, `/panel/api/whatsapp/call-permission`.
 
 ## Security
 
@@ -383,3 +383,74 @@ docker compose -f D:\chatwoot\docker-compose.bridge.yml restart bridge
 
 This destroys the sales history and it cannot be recovered from Chatwoot - the
 confirmation dates and the assignee-at-the-time are not stored anywhere else.
+
+# WhatsApp call permission (Lead Panel, Phase 1)
+
+In a WhatsApp conversation the Lead Panel can **ask the customer for permission to
+call them** and show the answer: no permission, temporary (with its end date, in
+Dhaka time), or permanent. It does **not** place a call. Calling inside the CRM is a
+later phase. The panel's plain `ফোন কল` (`tel:`) and `WhatsApp চ্যাট` (`wa.me`) buttons
+stay exactly as they were and still do not call through WhatsApp.
+
+It is **off by default**. With `WHATSAPP_CALLS_ENABLED=false` (or the token / phone
+number id missing) the bridge never talks to Meta for this, the route answers
+`{"enabled":false}`, and the panel shows no call-permission box.
+
+## Settings
+
+All of them are in `docs/bridge-service-snippet.yaml` with `CHANGE_ME` placeholders
+(a value left as `CHANGE_ME` counts as not set) and in `bridge/.env.example`.
+
+| Variable | Needed | What it is |
+|---|---|---|
+| `WHATSAPP_CALLS_ENABLED` | yes | `true` turns it on. Default `false`. |
+| `WHATSAPP_ACCESS_TOKEN` | yes | Meta system-user token that can send WhatsApp messages. Never logged, never in `/healthz`. |
+| `WHATSAPP_PHONE_NUMBER_ID` | yes | The Phone Number ID (digits), not the phone number. |
+| `WHATSAPP_INBOX_ID` | recommended | Chatwoot inbox id of that number. Without it a customer of any WhatsApp inbox could be sent a request from this one number (the bridge warns at start-up). |
+| `WHATSAPP_CALL_PERMISSION_TEXT` | no | The sentence the customer sees. Empty = built-in Bengali text. |
+| `WHATSAPP_CALL_PERMISSION_TEMPLATE` / `_LANG` | no | Approved template with a call-permission button, for customers whose last message is older than 24 hours. Empty = none. |
+| `WHATSAPP_CALL_PERMISSION_STATE_FILE` | no | Default `/state/call_permission_requests.json`. |
+
+On the Meta side (not done by this code): calling must be enabled for the number,
+the number must be on the Cloud API, and its messaging limit must be 2,000 or more.
+
+## How a request is checked
+
+The panel calls `GET/POST /panel/api/whatsapp/call-permission` on its own origin
+(Caddy already sends `/panel/*` to the bridge; nothing in Caddy changed). Every step is
+decided by the bridge, not the browser:
+
+1. The request must be same-origin (`Sec-Fetch-Site` / `Origin`) and carry JSON.
+2. The agent's own Chatwoot session headers are **forwarded to Chatwoot** to read the
+   conversation. If Chatwoot says that agent may not see it, nothing else happens.
+   No admin token is used for this check.
+3. The customer's number is taken **from Chatwoot only**. The browser sends two ids
+   (`account_id`, `conversation_id`) and never a number; one that is sent anyway is ignored.
+4. The conversation must be on the `Channel::Whatsapp` channel, in `WHATSAPP_INBOX_ID` if set.
+5. Meta is asked first (`GET /{PHONE_NUMBER_ID}/call_permissions`): permanent permission
+   or a full Meta limit stops the request there.
+6. Then the bridge's own limits: 1 request per customer per 24 hours and 2 per 7 days
+   (the same limits Meta applies), kept as a hash in `/state`, plus 20 requests per
+   agent per hour. A second click while one is in flight is refused.
+7. Inside the 24 hour window a free-form `call_permission_request` is sent; outside it,
+   the template if one is set, otherwise nothing is sent and the panel says why.
+8. On success a **private note** is added to the conversation (who asked, and by which
+   route) using the bot token; if that token is missing, or the note fails, the request still
+   counts as sent and the answer says `"noted":false`.
+
+Logs never contain the customer's number or the token. Errors from Meta are turned into
+short codes (`limit`, `uncallable`, `calling_not_enabled`, ...), and the panel shows
+fixed Bengali text for each, never Meta's own text.
+
+## Checking on it
+
+`/healthz` carries a `whatsapp_calls` block: `flag`, `enabled`, `missing` (variable
+names only), `inbox_restricted`, `template_configured`, and `requests` (the log file,
+how many customers it holds, and the last write error).
+
+## Not verified yet
+
+Everything above is covered by offline tests with fakes. It has **not** been run against
+a real Meta account or a real Chatwoot, so the exact answers of `call_permissions`
+(field names, limits), the template route, and Meta's error codes follow Meta's
+documentation and must be tried once with a test number before the flag is turned on.

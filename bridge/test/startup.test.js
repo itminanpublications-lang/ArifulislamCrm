@@ -254,3 +254,96 @@ test('the guard copes with a thrown non-Error value', () => {
   assert.equal(lines.length, 2);
   assert.equal(lines[0].error, 'just a string');
 });
+
+// --- WhatsApp call permission (Phase 1) ------------------------------------------
+
+const CALLS_ENV = {
+  ...FULL_ENV,
+  WHATSAPP_CALLS_ENABLED: 'true',
+  WHATSAPP_ACCESS_TOKEN: 'unit-test-wa-token-eeeeeeee',
+  WHATSAPP_PHONE_NUMBER_ID: '123456789012345',
+  WHATSAPP_INBOX_ID: '3'
+};
+
+test('with the call flag off or unset, nothing about calls is checked', () => {
+  for (const flag of [undefined, '', 'false', 'FALSE', 'no', '0']) {
+    const env = { ...FULL_ENV, WHATSAPP_ACCESS_TOKEN: '', WHATSAPP_PHONE_NUMBER_ID: '' };
+    if (flag !== undefined) env.WHATSAPP_CALLS_ENABLED = flag;
+    assert.deepEqual(startup.configCheck(env, { datasetConfigured: true }, noDisk), [], String(flag));
+  }
+});
+
+test('the call flag on, with everything set, has no problems', () => {
+  assert.deepEqual(startup.configCheck(CALLS_ENV, { datasetConfigured: true }, noDisk), []);
+});
+
+test('the call flag on with no token and no number id is an error naming both variables', () => {
+  const env = { ...FULL_ENV, WHATSAPP_CALLS_ENABLED: 'true' };
+  const problems = startup.configCheck(env, { datasetConfigured: true }, noDisk);
+
+  assert.deepEqual(featuresOf(problems), ['error:whatsapp_calls']);
+  assert.deepEqual(problems[0].missing, ['WHATSAPP_ACCESS_TOKEN', 'WHATSAPP_PHONE_NUMBER_ID']);
+  assert.match(problems[0].effect, /OFF/);
+});
+
+test('only the variable that is missing is named', () => {
+  const noNumber = startup.configCheck({ ...CALLS_ENV, WHATSAPP_PHONE_NUMBER_ID: '' }, { datasetConfigured: true }, noDisk);
+  assert.deepEqual(noNumber[0].missing, ['WHATSAPP_PHONE_NUMBER_ID']);
+
+  const noToken = startup.configCheck({ ...CALLS_ENV, WHATSAPP_ACCESS_TOKEN: '' }, { datasetConfigured: true }, noDisk);
+  assert.deepEqual(noToken[0].missing, ['WHATSAPP_ACCESS_TOKEN']);
+});
+
+test('CHANGE_ME placeholders count as missing, and a CHANGE_ME flag counts as off', () => {
+  const env = {
+    ...FULL_ENV,
+    WHATSAPP_CALLS_ENABLED: 'true',
+    WHATSAPP_ACCESS_TOKEN: 'CHANGE_ME',
+    WHATSAPP_PHONE_NUMBER_ID: 'CHANGE_ME'
+  };
+  startup.normalizeEnv(env);
+  const problems = startup.configCheck(env, { datasetConfigured: true }, noDisk);
+  assert.deepEqual(featuresOf(problems), ['error:whatsapp_calls']);
+
+  const off = { ...FULL_ENV, WHATSAPP_CALLS_ENABLED: 'CHANGE_ME' };
+  startup.normalizeEnv(off);
+  assert.deepEqual(startup.configCheck(off, { datasetConfigured: true }, noDisk), []);
+});
+
+test('no inbox id is a warning that any WhatsApp inbox is accepted', () => {
+  const problems = startup.configCheck({ ...CALLS_ENV, WHATSAPP_INBOX_ID: '' }, { datasetConfigured: true }, noDisk);
+  assert.deepEqual(featuresOf(problems), ['warn:whatsapp_calls_inbox']);
+  assert.deepEqual(problems[0].missing, ['WHATSAPP_INBOX_ID']);
+  assert.match(problems[0].effect, /ANY WhatsApp inbox/);
+});
+
+test('no bot token is a warning that no private note will be added', () => {
+  const problems = startup.configCheck({ ...CALLS_ENV, CHATWOOT_BOT_TOKEN: '' }, { datasetConfigured: true }, noDisk);
+  assert.deepEqual(featuresOf(problems).filter((entry) => entry.includes('whatsapp_calls')), ['warn:whatsapp_calls_note']);
+});
+
+test('the call-permission log directory is probed only when the feature is on', () => {
+  const where = { ...CALLS_ENV, WHATSAPP_CALL_PERMISSION_STATE_FILE: '/calls/requests.json' };
+  const probed = [];
+  const probe = (dir) => { probed.push(dir); return dir === '/calls' ? 'EACCES' : null; };
+
+  const problems = startup.configCheck(where, { datasetConfigured: true }, probe);
+  assert.deepEqual(probed, ['/state', '/calls']);
+  assert.deepEqual(featuresOf(problems), ['error:state_dir']);
+  assert.deepEqual(problems[0].missing, ['WHATSAPP_CALL_PERMISSION_STATE_FILE']);
+  assert.match(problems[0].effect, /request log/);
+
+  probed.length = 0;
+  startup.configCheck({ ...where, WHATSAPP_CALLS_ENABLED: 'false' }, { datasetConfigured: true }, probe);
+  assert.deepEqual(probed, ['/state']);
+
+  probed.length = 0;
+  startup.configCheck(CALLS_ENV, { datasetConfigured: true }, probe);
+  assert.deepEqual(probed, ['/state'], 'the default file lives in /state, which is probed once');
+});
+
+test('no call-related problem text contains the token', () => {
+  const env = { ...CALLS_ENV, WHATSAPP_PHONE_NUMBER_ID: '', WHATSAPP_INBOX_ID: '', CHATWOOT_BOT_TOKEN: '' };
+  const text = JSON.stringify(startup.configCheck(env, { datasetConfigured: true }, () => 'EACCES'));
+  assert.equal(text.includes(CALLS_ENV.WHATSAPP_ACCESS_TOKEN), false);
+});

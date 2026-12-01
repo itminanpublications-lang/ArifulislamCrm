@@ -84,6 +84,12 @@ hasi "content-security-policy: .*frame-ancestors 'self'" "$headers" || fail "no 
 page="$(docker exec "$NAME" wget -q -O - http://127.0.0.1:3000/panel/)"
 has 'Lead panel' "$page" || fail "the /panel/ page body is wrong"
 
+echo "== 6b. the WhatsApp call-permission route says 'off' by default (no Meta, no Chatwoot) =="
+call_off="$(docker exec "$NAME" wget -q -O - 'http://127.0.0.1:3000/panel/api/whatsapp/call-permission?account_id=1&conversation_id=1')"
+echo "$call_off"
+has '"enabled":false' "$call_off" || fail "the call-permission route does not answer enabled:false"
+has '"whatsapp_calls":{"flag":false,"enabled":false' "$health" || fail "/healthz does not show whatsapp_calls as off"
+
 echo "== 7. /state is writable by the non-root user, on a fresh named volume =="
 runtime_uid="$(docker exec "$NAME" id -u)"
 echo "runtime uid=$runtime_uid"

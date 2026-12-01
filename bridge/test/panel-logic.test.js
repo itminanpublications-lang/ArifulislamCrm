@@ -676,3 +676,135 @@ test('phoneLinks only ever produces tel: and https://wa.me/ with digits', () => 
     if (links.wa) assert.match(links.wa, /^https:\/\/wa\.me\/\d+$/);
   }
 });
+
+// --- 10. WhatsApp call permission (Phase 1) -------------------------------------------------
+
+test('the channel is read from conversation.meta.channel, where real Chatwoot puts it', () => {
+  const data = contextData();
+  delete data.conversation.channel;
+  data.conversation.meta.channel = 'Channel::Whatsapp';
+  assert.equal(L.parseContextMessage(message(data)).context.channel, 'Channel::Whatsapp');
+});
+
+test('a top-level conversation.channel still works, and wins when both are there', () => {
+  assert.equal(L.parseContextMessage(message(contextData())).context.channel, 'Channel::Whatsapp');
+
+  const both = contextData();
+  both.conversation.channel = 'Channel::Whatsapp';
+  both.conversation.meta.channel = 'Channel::FacebookPage';
+  assert.equal(L.parseContextMessage(message(both)).context.channel, 'Channel::Whatsapp');
+});
+
+test('with no channel anywhere the channel is empty, not guessed', () => {
+  const data = contextData();
+  delete data.conversation.channel;
+  assert.equal(L.parseContextMessage(message(data)).context.channel, '');
+});
+
+test('supportsCallPermission is true for a WhatsApp inbox only', () => {
+  assert.equal(L.supportsCallPermission('Channel::Whatsapp'), true);
+  for (const other of ['Channel::FacebookPage', 'Channel::Email', 'Channel::TwilioSms', 'whatsapp', '', null, undefined]) {
+    assert.equal(L.supportsCallPermission(other), false, String(other));
+  }
+});
+
+test('callPermissionStatus asks the bridge by ids only', () => {
+  assert.deepEqual(L.buildRequest('callPermissionStatus', { accountId: 1, conversationId: 42 }), {
+    method: 'GET',
+    path: '/panel/api/whatsapp/call-permission?account_id=1&conversation_id=42'
+  });
+  assert.equal(L.CALL_PERMISSION_PATH, '/panel/api/whatsapp/call-permission');
+});
+
+test('callPermissionRequest sends the two ids and nothing else', () => {
+  assert.deepEqual(L.buildRequest('callPermissionRequest', { accountId: 1, conversationId: 42, phone: '+8801712345678', to: '8801712345678' }), {
+    method: 'POST',
+    path: '/panel/api/whatsapp/call-permission',
+    body: { account_id: 1, conversation_id: 42 }
+  });
+});
+
+test('the call-permission requests refuse bad ids', () => {
+  for (const operation of ['callPermissionStatus', 'callPermissionRequest']) {
+    for (const bad of [{}, { accountId: 1 }, { conversationId: 42 }, { accountId: 0, conversationId: 42 }, { accountId: 1, conversationId: '42; DROP' }, { accountId: -1, conversationId: 42 }]) {
+      assert.throws(() => L.buildRequest(operation, bad), /invalid/, `${operation} ${JSON.stringify(bad)}`);
+    }
+  }
+});
+
+test('describeCallPermission: a feature that is off, or an answer that is not clearly "enabled", hides the box', () => {
+  for (const payload of [{ enabled: false }, {}, null, undefined, 'x', [], { enabled: 'true' }, { enabled: 1 }]) {
+    assert.deepEqual(L.describeCallPermission(payload), { enabled: false }, JSON.stringify(payload));
+  }
+});
+
+test('describeCallPermission reads the bridge\'s answer', () => {
+  assert.deepEqual(L.describeCallPermission({
+    enabled: true,
+    permission: { status: 'temporary', expiresAt: 1790000000000 },
+    canRequest: false,
+    blocked: 'cooldown',
+    retryAt: 1790086400000,
+    replyWindow: { open: false, template: true },
+    lastRequestedAt: 1789999000000,
+    meta: 'unavailable',
+    metaError: 'network'
+  }), {
+    enabled: true,
+    status: 'temporary',
+    expiresAt: 1790000000000,
+    canRequest: false,
+    blocked: 'cooldown',
+    retryAt: 1790086400000,
+    lastRequestedAt: 1789999000000,
+    windowOpen: false,
+    templateConfigured: true,
+    metaUnavailable: true
+  });
+});
+
+test('describeCallPermission never allows a request unless the bridge said canRequest is exactly true', () => {
+  for (const canRequest of [undefined, 'true', 1, null, 'yes']) {
+    assert.equal(L.describeCallPermission({ enabled: true, canRequest }).canRequest, false, String(canRequest));
+  }
+  assert.equal(L.describeCallPermission({ enabled: true, canRequest: true }).canRequest, true);
+});
+
+test('describeCallPermission: an unknown status or junk numbers read as "unknown" and nothing', () => {
+  const view = L.describeCallPermission({
+    enabled: true,
+    permission: { status: 'weird', expiresAt: -5 },
+    retryAt: 'soon',
+    lastRequestedAt: 0,
+    blocked: 7
+  });
+  assert.equal(view.status, 'unknown');
+  assert.equal(view.expiresAt, null);
+  assert.equal(view.retryAt, null);
+  assert.equal(view.lastRequestedAt, null);
+  assert.equal(view.blocked, null);
+  assert.equal(view.canRequest, false);
+  assert.equal(view.windowOpen, false);
+  assert.equal(view.metaUnavailable, false);
+});
+
+test('describeCallError: the bridge\'s own code wins, then the HTTP status decides', () => {
+  assert.equal(L.describeCallError(429, { error: 'cooldown' }), 'cooldown');
+  assert.equal(L.describeCallError(422, { error: 'uncallable' }), 'uncallable');
+  assert.equal(L.describeCallError(502, { error: 'network' }), 'network');
+  // an unknown code, a non-JSON body or nothing at all falls back to the status
+  assert.equal(L.describeCallError(500, { error: 'something_new' }), 'server');
+  assert.equal(L.describeCallError(502, null), 'server');
+  assert.equal(L.describeCallError(401, undefined), 'session_expired');
+  assert.equal(L.describeCallError(0, null), 'network');
+  assert.equal(L.describeCallError(403, { error: { nested: true } }), 'forbidden');
+});
+
+test('formatDhakaTime shows Dhaka time (UTC+6) as yyyy-mm-dd HH:MM, and nothing for junk', () => {
+  assert.equal(L.formatDhakaTime(Date.UTC(2026, 11, 8, 6, 0)), '2026-12-08 12:00');
+  assert.equal(L.formatDhakaTime(Date.UTC(2026, 11, 1, 18, 30)), '2026-12-02 00:30');
+  assert.equal(L.formatDhakaTime(Date.UTC(2026, 0, 1, 0, 0)), '2026-01-01 06:00');
+  for (const bad of [0, -1, NaN, null, undefined, 'x', '1790000000000', Infinity]) {
+    assert.equal(L.formatDhakaTime(bad), '', String(bad));
+  }
+});

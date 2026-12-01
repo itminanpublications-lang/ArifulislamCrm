@@ -28,6 +28,9 @@
   // response headers, URL-encoded.
   const SESSION_COOKIE = 'cw_d_session_info';
 
+  // The bridge's WhatsApp call-permission API (bridge/panel-api.js).
+  const CALL_PERMISSION_PATH = '/panel/api/whatsapp/call-permission';
+
   const ORDER_VALUE_MAX = 1000000000;
   const FOLLOW_UP_NOTE_MAX = 500;
   const DEFAULT_LABEL_COLOR = '#1f93ff'; // Chatwoot's own default label colour
@@ -141,7 +144,10 @@
       followUpDate: text(conversationAttrs.follow_up_date).slice(0, 10),
       followUpNote: text(conversationAttrs.follow_up_note),
       orderValue: storedOrderValue(contactAttrs.order_value_bdt),
-      channel: text(conversation.channel),
+      // The dashboard keeps the channel type at conversation.meta.channel (that is
+      // what Chatwoot's own sidebar reads); a top-level conversation.channel only
+      // exists on some real-time updates. Either one is accepted.
+      channel: text(conversation.channel) || text(plainObject(conversation.meta).channel),
       instagramDm: plainObject(conversation.additional_attributes).type === 'instagram_direct_message',
       agentName: text(plainObject(raw.currentAgent).name),
       theme: raw.theme === 'dark' ? 'dark' : 'light'
@@ -233,11 +239,30 @@
   //    string: an empty date breaks the follow-up search (a ::date cast);
   //  - conversation labels POST REPLACES the whole list;
   //  - contact PATCH merges custom_attributes on the server.
+  //
+  // callPermissionStatus / callPermissionRequest go to the BRIDGE (also this
+  // origin), not to Chatwoot: /panel/api/whatsapp/call-permission. The bridge
+  // checks the same session headers against Chatwoot and takes the customer's
+  // number from Chatwoot; the browser never sends a number.
   function buildRequest(operation, args) {
     const a = args || {};
-    const account = `/api/v1/accounts/${idOf('account id', a.accountId)}`;
+    const accountId = idOf('account id', a.accountId);
+    const account = `/api/v1/accounts/${accountId}`;
 
     switch (operation) {
+      case 'callPermissionStatus':
+        return {
+          method: 'GET',
+          path: `${CALL_PERMISSION_PATH}?account_id=${accountId}&conversation_id=${idOf('conversation id', a.conversationId)}`
+        };
+
+      case 'callPermissionRequest':
+        return {
+          method: 'POST',
+          path: CALL_PERMISSION_PATH,
+          body: { account_id: accountId, conversation_id: idOf('conversation id', a.conversationId) }
+        };
+
       case 'accountLabels':
         return { method: 'GET', path: `${account}/labels` };
 
@@ -503,7 +528,83 @@
     return { tel: null, wa: null };
   }
 
+  // --- WhatsApp call permission (Phase 1) ---------------------------------------
+
+  // Only a WhatsApp inbox can ask for call permission.
+  function supportsCallPermission(channel) {
+    return text(channel) === 'Channel::Whatsapp';
+  }
+
+  function positiveNumber(value) {
+    return typeof value === 'number' && Number.isFinite(value) && value > 0 ? value : null;
+  }
+
+  // The bridge's GET answer -> what the box shows.
+  //   enabled          false: the feature is off, show nothing
+  //   status           no_permission | temporary | permanent | unknown
+  //   canRequest       the button may be pressed
+  //   blocked          why not: permanent | limit | cooldown | window_closed | null
+  //   expiresAt, retryAt, lastRequestedAt   milliseconds, or null
+  function describeCallPermission(payload) {
+    const data = plainObject(payload);
+    if (data.enabled !== true) return { enabled: false };
+
+    const permission = plainObject(data.permission);
+    // the 24 hour reply window: open = free-form allowed, template = a template is set
+    const windowInfo = plainObject(data.replyWindow);
+    return {
+      enabled: true,
+      status: ['no_permission', 'temporary', 'permanent'].includes(permission.status) ? permission.status : 'unknown',
+      expiresAt: positiveNumber(permission.expiresAt),
+      canRequest: data.canRequest === true,
+      blocked: typeof data.blocked === 'string' ? data.blocked : null,
+      retryAt: positiveNumber(data.retryAt),
+      lastRequestedAt: positiveNumber(data.lastRequestedAt),
+      windowOpen: windowInfo.open === true,
+      templateConfigured: windowInfo.template === true,
+      metaUnavailable: data.meta === 'unavailable'
+    };
+  }
+
+  const CALL_ERROR_CODES = [
+    'feature_disabled', 'cross_origin', 'no_session', 'session_rejected', 'conversation_not_found',
+    'not_whatsapp', 'wrong_inbox', 'wrong_account', 'no_phone', 'limit', 'cooldown', 'already_permanent',
+    'window_closed', 'rate_limited', 'in_progress', 'uncallable', 'old_app', 'not_allowed_recipient',
+    'calling_not_enabled', 'messaging_limit', 'not_available', 'quality', 'meta_auth', 'meta_error',
+    'chatwoot_unreachable', 'chatwoot_mismatch', 'bad_request', 'invalid_parameter', 'internal_error',
+    'too_large', 'bad_content_type', 'network'
+  ];
+
+  // A failed bridge call -> a code the panel turns into words. The bridge's own
+  // code wins; otherwise the HTTP status decides (0 = no answer at all).
+  function describeCallError(status, body) {
+    const code = plainObject(body).error;
+    if (typeof code === 'string' && CALL_ERROR_CODES.includes(code)) return code;
+    return describeHttpError(status);
+  }
+
+  // A moment in Dhaka time, "yyyy-mm-dd HH:MM", from milliseconds.
+  function formatDhakaTime(ms) {
+    if (!positiveNumber(ms)) return '';
+    const parts = new Intl.DateTimeFormat('en-CA', {
+      timeZone: 'Asia/Dhaka',
+      year: 'numeric',
+      month: '2-digit',
+      day: '2-digit',
+      hour: '2-digit',
+      minute: '2-digit',
+      hourCycle: 'h23'
+    }).formatToParts(new Date(ms));
+    const get = (type) => (parts.find((part) => part.type === type) || { value: '' }).value;
+    return `${get('year')}-${get('month')}-${get('day')} ${get('hour')}:${get('minute')}`;
+  }
+
   return {
+    CALL_PERMISSION_PATH,
+    supportsCallPermission,
+    describeCallPermission,
+    describeCallError,
+    formatDhakaTime,
     HANDSHAKE_MESSAGE,
     CONTEXT_EVENT,
     SESSION_COOKIE,

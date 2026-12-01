@@ -108,3 +108,36 @@ test('the Bengali texts are present and the English product words stay exact', (
   assert.match(read('panel.js'), /WhatsApp কল নয়/);
   assert.doesNotMatch(read('panel.js') + HTML, /WhatsApp\s+calling/i);
 });
+
+// --- WhatsApp call permission (Phase 1) ---------------------------------------------------
+
+const BRIDGE_DIR = path.join(__dirname, '..');
+const API_SOURCE = stripComments(fs.readFileSync(path.join(BRIDGE_DIR, 'panel-api.js'), 'utf8'));
+
+test('every error code the bridge call-permission route can return has its own words in panel.js', () => {
+  const codes = new Set(['cooldown', 'limit']); // sent with a dynamic code by blockedResponse()
+  for (const match of API_SOURCE.matchAll(/fail\(res,\s*\d+,\s*'([a-z_]+)'/g)) codes.add(match[1]);
+  const table = /const FAILURE_STATUS = \{([\s\S]*?)\n\};/.exec(API_SOURCE);
+  assert.ok(table, 'FAILURE_STATUS not found in panel-api.js');
+  for (const match of table[1].matchAll(/^\s*([a-z_]+):\s*\d+/gm)) codes.add(match[1]);
+  // not reachable from the panel: an unknown path, and Meta's "auth" (the bridge says meta_auth)
+  codes.delete('not_found');
+  codes.delete('auth');
+  assert.ok(codes.size >= 20, `found only ${codes.size} codes`);
+
+  const block = /callErrors:\s*\{([\s\S]*?)\n    \},/.exec(PANEL_JS);
+  assert.ok(block, 'callErrors not found in panel.js');
+  const worded = new Set([...block[1].matchAll(/^\s*([a-z_]+):\s*'/gm)].map((m) => m[1]));
+  for (const code of codes) assert.ok(worded.has(code), `panel.js has no Bengali text for the bridge code "${code}"`);
+});
+
+test('the panel only ever builds the call-permission request from ids; no phone number is in panel.js', () => {
+  assert.doesNotMatch(PANEL_JS, /\bphone\b[^;\n]*\bbuildRequest\(/);
+  assert.match(PANEL_JS, /L\.buildRequest\('callPermissionRequest',\s*\{\s*accountId:\s*ctx\.accountId,\s*conversationId:\s*ctx\.conversationId\s*\}\)/);
+  assert.match(LOGIC_JS, /body:\s*\{\s*account_id:\s*accountId,\s*conversation_id:\s*idOf\('conversation id',\s*a\.conversationId\)\s*\}/);
+});
+
+test('the call box says plainly that no WhatsApp call can be placed from here yet', () => {
+  assert.match(read('panel.js'), /এখান থেকে এখনো WhatsApp কল করা যায় না/);
+  assert.doesNotMatch(read('panel.js') + HTML, /(RTCPeerConnection|getUserMedia|navigator\.mediaDevices)/);
+});

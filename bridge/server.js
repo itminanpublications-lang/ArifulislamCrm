@@ -9,6 +9,7 @@
 //
 // GET/HEAD /panel/ serves the static CRM side panel (see panel.js). Caddy sends
 // only /panel/* here; /webhook and /healthz are never routed from outside.
+// /panel/api/* is the panel's own small JSON API (see panel-api.js).
 
 // Must stay first: it clears unreplaced CHANGE_ME values and unusable numbers
 // from process.env BEFORE the modules below read their settings.
@@ -26,6 +27,10 @@ const ledger = require('./ledger');
 const report = require('./report');
 const stage = require('./stage');
 const panel = require('./panel');
+const cw = require('./chatwoot');
+const whatsapp = require('./whatsapp');
+const callRequests = require('./call-requests');
+const panelApi = require('./panel-api');
 
 const PORT = Number(process.env.PORT || 3000);
 const SECRET = process.env.CHATWOOT_WEBHOOK_SECRET || '';
@@ -42,6 +47,28 @@ function log(level, fields) {
 let configState = { status: 'starting', errors: 0, warnings: 0, features_with_problems: [] };
 
 startup.installProcessGuards(log);
+
+// WhatsApp call-permission box of the Lead Panel (Phase 1). With
+// WHATSAPP_CALLS_ENABLED false (the default) it answers {"enabled":false} and
+// never talks to Meta.
+const callsConfig = whatsapp.configFromEnv();
+const callsApi = panelApi.createPanelApi({
+  config: callsConfig,
+  client: callsConfig.enabled
+    ? whatsapp.createClient({
+      token: callsConfig.token,
+      phoneNumberId: callsConfig.phoneNumberId,
+      apiVersion: callsConfig.apiVersion
+    })
+    : null,
+  chatwoot: cw,
+  requests: callRequests.createRequestLog({
+    file: process.env.WHATSAPP_CALL_PERMISSION_STATE_FILE || '/state/call_permission_requests.json'
+  }),
+  // At most 20 requests an hour per agent, whatever the customers' own limits.
+  agentLimiter: callRequests.createWindowLimiter({ max: 20, windowMs: callRequests.HOUR_MS }),
+  log
+});
 
 function readBody(req) {
   return new Promise((resolve, reject) => {
@@ -158,12 +185,21 @@ const server = http.createServer(async (req, res) => {
       config: configState,
       sent_records: store.count(),
       state: store.status(),
+      whatsapp_calls: callsApi.status(),
       stage: stage.stats,
       followups: followups.stats,
       referrals: referral.stats,
       ledger: ledger.stats,
       report: report.stats
     });
+    return;
+  }
+
+  // The panel's API comes before its static files: both live under /panel/.
+  // Everything under /panel/api/ is answered by panel-api.js (JSON), never by
+  // the static handler, and can never reach the webhook route below.
+  if (callsApi.handles(req.url)) {
+    callsApi.handle(req, res);
     return;
   }
 

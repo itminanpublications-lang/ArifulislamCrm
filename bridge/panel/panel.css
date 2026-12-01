@@ -267,6 +267,50 @@ button:disabled {
   flex-wrap: wrap;
 }
 
+/* --- WhatsApp call permission (asks for permission, shows the answer) --- */
+
+.wa-call {
+  margin-bottom: 12px;
+  padding-bottom: 12px;
+  border-bottom: 1px solid var(--line);
+}
+
+.wa-call h3 {
+  margin: 0 0 8px;
+  font-size: 13px;
+  color: var(--muted);
+  font-weight: 600;
+}
+
+.badge {
+  display: inline-block;
+  margin: 0 0 8px;
+  padding: 2px 10px;
+  border: 1px solid var(--line);
+  border-radius: 999px;
+  font-weight: 600;
+  overflow-wrap: anywhere;
+}
+
+.badge.temporary {
+  border-color: var(--warn-line);
+  background: var(--warn-bg);
+}
+
+.badge.permanent {
+  border-color: var(--ok);
+  color: var(--ok);
+}
+
+.wa-call .btn {
+  display: block;
+  width: 100%;
+}
+
+.wa-call .confirm .btn {
+  width: auto;
+}
+
 /* --- contact links --- */
 
 .links {

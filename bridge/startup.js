@@ -155,12 +155,41 @@ function configCheck(env, ctx = {}, probe = probeWritable) {
     }
   }
 
+  // 3b. WhatsApp call permission (Lead Panel, Phase 1). Off unless the flag is true.
+  if (/^true$/i.test(String(env.WHATSAPP_CALLS_ENABLED || 'false').trim())) {
+    const noCalls = missingOf(env, ['WHATSAPP_ACCESS_TOKEN', 'WHATSAPP_PHONE_NUMBER_ID']);
+    if (noCalls.length) {
+      add('error', 'whatsapp_calls', noCalls,
+        'WHATSAPP_CALLS_ENABLED is true but a setting is missing, so the call-permission box stays OFF.',
+        'Set WHATSAPP_ACCESS_TOKEN and WHATSAPP_PHONE_NUMBER_ID, or set WHATSAPP_CALLS_ENABLED=false.');
+    } else {
+      const noInbox = missingOf(env, ['WHATSAPP_INBOX_ID']);
+      if (noInbox.length) {
+        add('warn', 'whatsapp_calls_inbox', noInbox,
+          'Without it, a conversation in ANY WhatsApp inbox is accepted, and the request is sent from the one configured number.',
+          'Set WHATSAPP_INBOX_ID to the Chatwoot inbox id of the WhatsApp number in WHATSAPP_PHONE_NUMBER_ID.');
+      }
+      if (!isSet(env, 'CHATWOOT_BOT_TOKEN')) {
+        add('warn', 'whatsapp_calls_note', ['CHATWOOT_BOT_TOKEN'],
+          'The request is sent, but no private note is added to the conversation.',
+          'Set CHATWOOT_BOT_TOKEN (the BOTTOKEN line in the init container logs).');
+      }
+    }
+  }
+
   // 4. State directories
   const stateFiles = [
     ['STATE_FILE', env.STATE_FILE || '/state/sent.json'],
     ['FOLLOWUP_STATE_FILE', env.FOLLOWUP_STATE_FILE || '/state/followups.json'],
     ['LEDGER_DB_FILE', env.LEDGER_DB_FILE || '/state/sales.db']
   ];
+  const callsOn = /^true$/i.test(String(env.WHATSAPP_CALLS_ENABLED || 'false').trim());
+  if (callsOn) {
+    stateFiles.push([
+      'WHATSAPP_CALL_PERMISSION_STATE_FILE',
+      env.WHATSAPP_CALL_PERMISSION_STATE_FILE || '/state/call_permission_requests.json'
+    ]);
+  }
   const seen = new Set();
   for (const [name, file] of stateFiles) {
     const dir = path.dirname(file);
@@ -169,8 +198,10 @@ function configCheck(env, ctx = {}, probe = probeWritable) {
     const reason = probe(dir);
     if (reason) {
       const uid = typeof process.getuid === 'function' ? process.getuid() : 'unknown';
-      add('error', 'state_dir', [name],
-        `Cannot write to ${dir} (${reason}). The dedup record, reminder state and sales ledger cannot be saved, so events may be sent twice after a restart.`,
+      const effect = name === 'WHATSAPP_CALL_PERMISSION_STATE_FILE'
+        ? `Cannot write to ${dir} (${reason}). The call-permission request log cannot be saved, so a customer could be asked again after a restart (Meta still enforces its own limit).`
+        : `Cannot write to ${dir} (${reason}). The dedup record, reminder state and sales ledger cannot be saved, so events may be sent twice after a restart.`;
+      add('error', 'state_dir', [name], effect,
         `Mount a volume at ${dir} that user id ${uid} can write to (the image prepares /state for the non-root user).`);
     }
   }

@@ -48,6 +48,7 @@ async function boot(extraEnv = {}) {
     STATE_FILE: path.join(dir, 'sent.json'),
     FOLLOWUP_STATE_FILE: path.join(dir, 'followups.json'),
     LEDGER_DB_FILE: path.join(dir, 'sales.db'),
+    WHATSAPP_CALL_PERMISSION_STATE_FILE: path.join(dir, 'call_permission_requests.json'),
     ...extraEnv
   };
 
@@ -94,9 +95,9 @@ async function boot(extraEnv = {}) {
       }
       assert.fail(`timed out waiting for a log line. Output so far:\n${raw.join('\n')}`);
     },
-    request(method, urlPath, body) {
+    request(method, urlPath, body, headers) {
       return new Promise((resolve, reject) => {
-        const req = http.request({ host: '127.0.0.1', port, method, path: urlPath }, (res) => {
+        const req = http.request({ host: '127.0.0.1', port, method, path: urlPath, headers }, (res) => {
           const chunks = [];
           res.on('data', (c) => chunks.push(c));
           res.on('end', () => resolve({ status: res.statusCode, headers: res.headers, body: Buffer.concat(chunks).toString('utf8') }));
@@ -318,6 +319,127 @@ test('a signed webhook with no stage change is accepted and does nothing', async
     assert.equal(JSON.parse(res.body).handled.stage, 'no_stage_change');
     assert.equal(bridge.child.exitCode, null);
     assertNoneLogged(bridge, [secret]);
+  } finally {
+    await bridge.stop();
+  }
+});
+
+// --- WhatsApp call permission (Phase 1) -------------------------------------------
+// Nothing here reaches Chatwoot or Meta: no request carries a login session, so
+// the route stops before it would call either.
+
+const CALL_ROUTE = '/panel/api/whatsapp/call-permission';
+const CALL_QUERY = `${CALL_ROUTE}?account_id=1&conversation_id=42`;
+const JSON_HEADERS = { 'content-type': 'application/json' };
+const callProblems = (lines) => problemsOf(lines).filter((p) => String(p.feature).startsWith('whatsapp_calls'));
+
+test('with the call flag unset, the call route says "off", touches nothing, and /healthz shows it', async () => {
+  const bridge = await boot();
+  try {
+    await bridge.waitFor(isConfigCheck);
+    assert.deepEqual(callProblems(bridge.lines), [], 'no call problem when the feature is simply off');
+
+    const off = await bridge.request('GET', CALL_QUERY);
+    assert.equal(off.status, 200);
+    assert.deepEqual(JSON.parse(off.body), { enabled: false });
+    assert.match(off.headers['content-type'], /application\/json/);
+    assert.equal(off.headers['cache-control'], 'no-store');
+
+    const post = await bridge.request('POST', CALL_ROUTE, '{}', JSON_HEADERS);
+    assert.equal(post.status, 403);
+    assert.equal(JSON.parse(post.body).error, 'feature_disabled');
+
+    const other = await bridge.request('GET', '/panel/api/anything');
+    assert.equal(other.status, 404);
+    assert.equal(JSON.parse(other.body).error, 'not_found');
+
+    const wrongMethod = await bridge.request('DELETE', CALL_ROUTE);
+    assert.equal(wrongMethod.status, 405);
+
+    assert.equal((await bridge.request('GET', '/panel/')).status, 200, 'the static panel is still served');
+    assert.equal((await bridge.request('POST', '/webhook', '{}')).status, 401, 'the webhook route is untouched');
+
+    const health = JSON.parse((await bridge.request('GET', '/healthz')).body);
+    assert.equal(health.whatsapp_calls.flag, false);
+    assert.equal(health.whatsapp_calls.enabled, false);
+    assert.equal(bridge.child.exitCode, null);
+  } finally {
+    await bridge.stop();
+  }
+});
+
+test('the call flag on with no token or number id: the bridge says what is missing and the route stays off', async () => {
+  const bridge = await boot({ WHATSAPP_CALLS_ENABLED: 'true' });
+  try {
+    await bridge.waitFor(isConfigCheck);
+    const problem = callProblems(bridge.lines).find((p) => p.feature === 'whatsapp_calls');
+    assert.ok(problem, `expected a whatsapp_calls problem. Output:\n${bridge.raw.join('\n')}`);
+    assert.equal(problem.level, 'error');
+    assert.deepEqual(problem.missing, ['WHATSAPP_ACCESS_TOKEN', 'WHATSAPP_PHONE_NUMBER_ID']);
+
+    const off = await bridge.request('GET', CALL_QUERY);
+    assert.deepEqual(JSON.parse(off.body), { enabled: false });
+
+    const health = JSON.parse((await bridge.request('GET', '/healthz')).body);
+    assert.equal(health.whatsapp_calls.flag, true);
+    assert.equal(health.whatsapp_calls.enabled, false);
+    assert.deepEqual(health.whatsapp_calls.missing, ['WHATSAPP_ACCESS_TOKEN', 'WHATSAPP_PHONE_NUMBER_ID']);
+    assert.equal(bridge.child.exitCode, null);
+  } finally {
+    await bridge.stop();
+  }
+});
+
+test('CHANGE_ME call settings count as not set', async () => {
+  const bridge = await boot({
+    WHATSAPP_CALLS_ENABLED: 'true',
+    WHATSAPP_ACCESS_TOKEN: 'CHANGE_ME',
+    WHATSAPP_PHONE_NUMBER_ID: 'CHANGE_ME',
+    WHATSAPP_INBOX_ID: 'CHANGE_ME'
+  });
+  try {
+    const summary = await bridge.waitFor(isConfigCheck);
+    assert.deepEqual(summary.placeholders_ignored, ['WHATSAPP_ACCESS_TOKEN', 'WHATSAPP_INBOX_ID', 'WHATSAPP_PHONE_NUMBER_ID']);
+    assert.deepEqual(JSON.parse((await bridge.request('GET', CALL_QUERY)).body), { enabled: false });
+  } finally {
+    await bridge.stop();
+  }
+});
+
+test('the call flag on and configured: the route wants a same-site request and a login session, and logs no secret', async () => {
+  const token = 'boot-test-whatsapp-token-8888';
+  const bridge = await boot({
+    WHATSAPP_CALLS_ENABLED: 'true',
+    WHATSAPP_ACCESS_TOKEN: token,
+    WHATSAPP_PHONE_NUMBER_ID: '123456789012345'
+  });
+  try {
+    await bridge.waitFor(isConfigCheck);
+    const features = callProblems(bridge.lines).map((p) => `${p.level}:${p.feature}`).sort();
+    assert.deepEqual(features, ['warn:whatsapp_calls_inbox', 'warn:whatsapp_calls_note']);
+
+    const crossSite = await bridge.request('GET', CALL_QUERY, undefined, { 'sec-fetch-site': 'cross-site' });
+    assert.equal(crossSite.status, 403);
+    assert.equal(JSON.parse(crossSite.body).error, 'cross_origin');
+
+    const foreignOrigin = await bridge.request('POST', CALL_ROUTE, '{}', { ...JSON_HEADERS, origin: 'https://evil.example.test' });
+    assert.equal(foreignOrigin.status, 403);
+
+    const noSession = await bridge.request('GET', CALL_QUERY);
+    assert.equal(noSession.status, 401);
+    assert.equal(JSON.parse(noSession.body).error, 'no_session');
+
+    const noSessionPost = await bridge.request('POST', CALL_ROUTE, '{"account_id":1,"conversation_id":42}', JSON_HEADERS);
+    assert.equal(noSessionPost.status, 401);
+
+    const healthRaw = (await bridge.request('GET', '/healthz')).body;
+    const health = JSON.parse(healthRaw);
+    assert.equal(health.whatsapp_calls.enabled, true);
+    assert.equal(healthRaw.includes(token), false, '/healthz must not show the token');
+    assert.equal(healthRaw.includes('123456789012345'), false, '/healthz must not show the number id');
+
+    assertNoneLogged(bridge, [token]);
+    assert.equal(bridge.child.exitCode, null);
   } finally {
     await bridge.stop();
   }

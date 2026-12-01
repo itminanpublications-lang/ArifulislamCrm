@@ -115,6 +115,8 @@ has "HTTP/[0-9.]* 200" "$panel_headers" || fail "/panel/ is not 200"
 grep -qi "^content-security-policy: .*default-src 'self'" <<<"$panel_headers" || fail "no CSP default-src on /panel/"
 grep -qi "^content-security-policy: .*frame-ancestors 'self'" <<<"$panel_headers" || fail "no CSP frame-ancestors on /panel/"
 has 'Lead panel' "$(curlc "$BASE/panel/")" || fail "the /panel/ body is not the bridge placeholder"
+expect_eq "GET /panel/api/whatsapp/call-permission reaches the bridge (feature off)" \
+  "$(curlc "$BASE/panel/api/whatsapp/call-permission?account_id=1&conversation_id=1")" '{"enabled":false}'
 panel_css="$(curlc -D - -o /dev/null "$BASE/panel/panel.css")"
 grep -qi '^content-type: text/css' <<<"$panel_css" || fail "/panel/panel.css is not text/css"
 

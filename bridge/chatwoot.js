@@ -18,7 +18,8 @@
 //                          conversations#filter or #index.
 //
 // Each function hard-codes which token it uses, so the two cannot be mixed up
-// by a caller.
+// by a caller. getConversationAsAgent (below) is the one exception to "tokens":
+// it forwards a logged-in agent's own session headers instead.
 
 const BASE = (process.env.CHATWOOT_BASE_URL || 'http://rails:3000').replace(/\/+$/, '');
 const ACCOUNT_ID = Number(process.env.CHATWOOT_ACCOUNT_ID || 1);
@@ -196,6 +197,50 @@ async function getInbox(inboxId) {
   return request('GET', `${acc()}/inboxes/${inboxId}`, { token: ADMIN_TOKEN });
 }
 
+// --- the logged-in agent's own session ---------------------------------------
+//
+// A different kind of credential from the two tokens above, used ONLY by
+// panel-api.js: the agent's own devise-token-auth headers, forwarded exactly as
+// the browser sent them. Chatwoot itself decides whether THAT agent may see the
+// conversation (ConversationPolicy#show?), so the bridge needs no admin power to
+// answer "may this person act on this conversation" and nothing is stored.
+//
+// Returns { status, body } and never throws: 200 = allowed, 401/403 = the
+// session is not valid or not allowed, 404 = no such conversation, 0 = Chatwoot
+// could not be reached.
+async function getConversationAsAgent(session, conversationId, fetchImpl = fetch) {
+  const headers = {
+    'access-token': session.accessToken,
+    client: session.client,
+    uid: session.uid,
+    'token-type': session.tokenType || 'Bearer',
+    accept: 'application/json'
+  };
+  if (session.expiry) headers.expiry = session.expiry;
+
+  const controller = new AbortController();
+  const timer = setTimeout(() => controller.abort(), TIMEOUT_MS);
+  try {
+    const res = await fetchImpl(`${BASE}${acc()}/conversations/${conversationId}`, {
+      method: 'GET',
+      headers,
+      signal: controller.signal
+    });
+    const text = await res.text();
+    let body = null;
+    try {
+      body = text ? JSON.parse(text) : null;
+    } catch {
+      body = null;
+    }
+    return { status: res.status, body };
+  } catch {
+    return { status: 0, body: null };
+  } finally {
+    clearTimeout(timer);
+  }
+}
+
 module.exports = {
   BASE,
   ACCOUNT_ID,
@@ -213,5 +258,6 @@ module.exports = {
   postPrivateNote,
   getContact,
   getInbox,
+  getConversationAsAgent,
   updateContactCustomAttributes
 };
