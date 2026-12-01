@@ -1,7 +1,11 @@
 name: Bridge check
 
-# Syntax-checks every bridge file and runs the offline stage.js tests.
-# Needs no secrets: the tests replace fetch and every Meta / Chatwoot call.
+# Syntax-checks every bridge file and runs the offline tests (stage events, the
+# /panel/ route, start-up safety, dataset settings, and a real boot of
+# server.js with no configuration). Needs no secrets: nothing reaches Meta or
+# Chatwoot.
+#
+# The "Build bridge image" workflow starts after this one succeeds.
 on:
   push:
     paths:
@@ -19,7 +23,7 @@ permissions:
 jobs:
   check:
     runs-on: ubuntu-latest
-    timeout-minutes: 5
+    timeout-minutes: 10
     defaults:
       run:
         working-directory: bridge
@@ -38,12 +42,13 @@ jobs:
 
       - name: Syntax check (node --check)
         run: |
+          shopt -s nullglob
           status=0
-          for f in *.js test/*.js; do
+          for f in *.js test/*.js panel/*.js; do
             echo "node --check $f"
             node --check "$f" || status=1
           done
           exit "$status"
 
-      - name: stage.js tests (offline)
-        run: node --test --test-reporter=spec test/stage.test.js
+      - name: Tests (offline)
+        run: node --test --test-reporter=spec test/*.test.js

@@ -1,0 +1,44 @@
+name: Stack check
+
+# Runs docs/bridge-service-snippet.yaml for real: the caddy:2 image with the
+# exact `command:` from the snippet, the bridge image built from bridge/, and a
+# fake rails. Proves that /panel/* reaches the bridge, everything else reaches
+# rails, and Caddy keeps serving the CRM while the bridge is down.
+# Needs no secrets and pushes nothing.
+on:
+  push:
+    paths:
+      - 'docs/bridge-service-snippet.yaml'
+      - 'bridge/**'
+      - '.github/workflows/stack-check.yml'
+      - '.github/scripts/stack-check.sh'
+  pull_request:
+    paths:
+      - 'docs/bridge-service-snippet.yaml'
+      - 'bridge/**'
+      - '.github/workflows/stack-check.yml'
+      - '.github/scripts/stack-check.sh'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  stack:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+
+    steps:
+      - name: Check out
+        uses: actions/checkout@v4
+
+      - name: Docker and Compose versions
+        run: |
+          docker --version
+          docker compose version
+
+      - name: Build the bridge image (local only, nothing is pushed)
+        run: docker build -t arifulislamcrm-bridge:ci bridge
+
+      - name: Caddy + bridge routing test
+        run: bash .github/scripts/stack-check.sh arifulislamcrm-bridge:ci

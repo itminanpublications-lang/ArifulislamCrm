@@ -2,10 +2,11 @@
   "name": "chatwoot-meta-capi-bridge",
   "version": "1.0.0",
   "private": true,
-  "description": "Turns Chatwoot conversation label changes into Meta Conversions API events.",
+  "description": "Chatwoot bridge: Meta Conversions API events from the lead stage, follow-up reminders, lead source capture, sales ledger and the CRM side panel.",
   "main": "server.js",
   "scripts": {
-    "start": "node server.js"
+    "start": "node server.js",
+    "test": "node --test test/*.test.js"
   },
   "engines": {
     "node": ">=22"

@@ -47,14 +47,54 @@ function isEventLabel(label) {
 }
 
 // --- dataset mapping ------------------------------------------------------
+//
+// The dataset ids come from the environment first, because a host that cannot
+// mount files (Hostinger Docker Manager) has no datasets.json:
+//   META_DATASET_ID        the default dataset
+//   META_DATASET_BY_INBOX  JSON object { "<Chatwoot inbox id>": "<dataset id>" }
+// bridge/datasets.json is still read when it exists (local development). Where
+// both give a value, the environment wins. A missing file is not an error.
 
-let datasets = { default: '', byInboxId: {} };
-let datasetsError = null;
-try {
-  datasets = JSON.parse(fs.readFileSync(path.join(__dirname, 'datasets.json'), 'utf8'));
-} catch (err) {
-  datasetsError = err.message;
+function readDatasetsFile() {
+  try {
+    const parsed = JSON.parse(fs.readFileSync(path.join(__dirname, 'datasets.json'), 'utf8'));
+    return {
+      default: String((parsed && parsed.default) || '').trim(),
+      byInboxId: parsed && typeof parsed.byInboxId === 'object' && parsed.byInboxId ? parsed.byInboxId : {},
+      error: null
+    };
+  } catch (err) {
+    return { default: '', byInboxId: {}, error: err.code === 'ENOENT' ? null : `datasets.json: ${err.message}` };
+  }
 }
+
+function readDatasetsEnv(raw) {
+  const text = String(raw || '').trim();
+  if (!text) return { byInboxId: {}, error: null };
+  try {
+    const parsed = JSON.parse(text);
+    if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) {
+      return { byInboxId: {}, error: 'META_DATASET_BY_INBOX is not a JSON object' };
+    }
+    const byInboxId = {};
+    for (const [inbox, id] of Object.entries(parsed)) {
+      const value = String(id || '').trim();
+      if (value && !/^CHANGE_ME/i.test(value)) byInboxId[String(inbox).trim()] = value;
+    }
+    return { byInboxId, error: null };
+  } catch (err) {
+    return { byInboxId: {}, error: `META_DATASET_BY_INBOX is not valid JSON (${err.message})` };
+  }
+}
+
+const datasetsFile = readDatasetsFile();
+const datasetsEnv = readDatasetsEnv(process.env.META_DATASET_BY_INBOX);
+
+const datasets = {
+  default: String(process.env.META_DATASET_ID || '').trim() || datasetsFile.default,
+  byInboxId: { ...datasetsFile.byInboxId, ...datasetsEnv.byInboxId }
+};
+const datasetsError = [datasetsFile.error, datasetsEnv.error].filter(Boolean).join('; ') || null;
 
 function datasetFor(inboxId) {
   const byInbox = datasets.byInboxId || {};

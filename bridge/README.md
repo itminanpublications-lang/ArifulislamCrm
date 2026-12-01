@@ -39,10 +39,41 @@ The access token is sent as an `Authorization: Bearer` header, never in the
 
 ## Which dataset
 
-`datasets.json`, looked up in this order:
+Looked up in this order:
 
 1. `byInboxId["<inbox_id>"]`
 2. `default`
+
+The table comes from the environment first: `META_DATASET_ID` is the default and
+`META_DATASET_BY_INBOX` is JSON `{"<inbox id>":"<dataset id>"}`. `datasets.json` is
+still read when it exists (local development) and the environment wins over it.
+A host with no file mounts, such as Hostinger Docker Manager, uses the environment.
+
+## Running as a container image (ghcr.io)
+
+`ghcr.io/itminanpublications-lang/arifulislamcrm-bridge:latest` (and `:<commit sha>`)
+is built by `.github/workflows/build-bridge.yml` after `Bridge check` passes, and is
+pushed only if a smoke test of the real container passes. `docs/bridge-service-snippet.yaml`
+holds the `bridge:` and `caddy:` service blocks for the live YAML, with every
+environment variable explained.
+
+- The process runs as the unprivileged `node` user. `/state` is the only writable path.
+- The image declares no port and the YAML publishes none: the bridge is reached as
+  `bridge:3000` inside the Docker network.
+- `.dockerignore` keeps `.env*`, `datasets.json`, tests and state files out of the image.
+- A missing or `CHANGE_ME` variable never crash-loops the container. The first lines
+  of the log (`startup config check`, then one `config problem` per issue) name the
+  variables that are missing and what each one switches off. Values are never logged.
+  `/healthz` reports the same under `config`.
+
+## The side panel at `/panel/`
+
+`bridge/panel/` is served as static files at `/panel/` with
+`Content-Security-Policy: default-src 'self'; ...; frame-ancestors 'self'` and no
+third-party script. Caddy routes `/panel/*` to the bridge and everything else to
+Chatwoot, so the panel is on the same origin as the CRM. That is what will let it use
+the logged-in agent's own Chatwoot session, and it is also why the page must never
+load outside code. Today it is only a placeholder.
 
 ## Security
 

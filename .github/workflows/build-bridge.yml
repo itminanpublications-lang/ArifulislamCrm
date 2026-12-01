@@ -1,0 +1,114 @@
+name: Build bridge image
+
+# Publishes the bridge to GitHub Container Registry, so a host that can only
+# pull pre-built images (Hostinger Docker Manager: no build context, no file
+# mounts) can run it.
+#
+# Order of events:
+#   1. "Bridge check" (syntax + tests) runs on a push that touches bridge/**.
+#   2. When it SUCCEEDS on main, this workflow starts for that same commit.
+#   3. The image is built, then smoke-tested as a real container.
+#   4. Only a tested image is pushed (the very same image, not a rebuild).
+#
+# A manual run (workflow_dispatch) builds and tests the selected ref without
+# waiting for Bridge check. Editing only this file does not rebuild: use it.
+on:
+  workflow_run:
+    workflows: ['Bridge check']
+    types: [completed]
+    branches: [main]
+  workflow_dispatch:
+
+env:
+  REGISTRY: ghcr.io
+  # ghcr.io requires a lowercase image path.
+  IMAGE_NAME: itminanpublications-lang/arifulislamcrm-bridge
+
+jobs:
+  build:
+    if: >-
+      github.event_name == 'workflow_dispatch' ||
+      (github.event.workflow_run.conclusion == 'success' &&
+       github.event.workflow_run.event == 'push')
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    permissions:
+      contents: read
+      packages: write
+
+    steps:
+      - name: Check out the tested commit
+        uses: actions/checkout@v4
+        with:
+          ref: ${{ github.event.workflow_run.head_sha || github.sha }}
+
+      # The checkout only holds git-tracked files, so a real .env cannot be here.
+      # These decoys prove that .dockerignore keeps such files out of the image:
+      # the smoke test fails if any of them is found inside.
+      - name: Plant decoy secret files (to prove .dockerignore works)
+        run: |
+          echo "DECOY=1" > bridge/.env
+          echo "DECOY=1" > bridge/.env.production
+          echo '{"default":"DECOY"}' > bridge/datasets.json
+          mkdir -p bridge/state bridge/node_modules/decoy
+          echo '{}' > bridge/sent.json
+          echo '{}' > bridge/followups.json
+          : > bridge/sales.db
+
+      - name: Set up Buildx
+        uses: docker/setup-buildx-action@v3
+
+      - name: Build the image (local, not pushed yet)
+        uses: docker/build-push-action@v6
+        with:
+          context: ./bridge
+          file: ./bridge/Dockerfile
+          platforms: linux/amd64
+          load: true
+          push: false
+          provenance: false
+          tags: arifulislamcrm-bridge:smoke
+          cache-from: type=gha
+          cache-to: type=gha,mode=max
+
+      - name: Smoke test the image
+        run: bash .github/scripts/smoke-bridge-image.sh arifulislamcrm-bridge:smoke
+
+      - name: Remove the decoys
+        if: always()
+        run: |
+          rm -rf bridge/.env bridge/.env.production bridge/datasets.json bridge/state \
+                 bridge/node_modules bridge/sent.json bridge/followups.json bridge/sales.db
+
+      - name: Log in to ghcr.io
+        uses: docker/login-action@v3
+        with:
+          registry: ${{ env.REGISTRY }}
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+
+      - name: Push the tested image
+        run: |
+          SHA="${{ github.event.workflow_run.head_sha || github.sha }}"
+          IMAGE="${{ env.REGISTRY }}/${{ env.IMAGE_NAME }}"
+          docker tag arifulislamcrm-bridge:smoke "$IMAGE:latest"
+          docker tag arifulislamcrm-bridge:smoke "$IMAGE:$SHA"
+          docker push "$IMAGE:latest"
+          docker push "$IMAGE:$SHA"
+
+      - name: Summary
+        run: |
+          SHA="${{ github.event.workflow_run.head_sha || github.sha }}"
+          IMAGE="${{ env.REGISTRY }}/${{ env.IMAGE_NAME }}"
+          {
+            echo "### Bridge image pushed (smoke test passed)"
+            echo ""
+            echo '```'
+            echo "$IMAGE:latest"
+            echo "$IMAGE:$SHA"
+            echo '```'
+            echo ""
+            echo "A package created from a private repository starts PRIVATE. Either make it public"
+            echo "(GitHub > Packages > this package > Package settings > Change visibility), or add a"
+            echo "GitHub credential in Hostinger Docker Manager > Credentials."
+          } >> "$GITHUB_STEP_SUMMARY"

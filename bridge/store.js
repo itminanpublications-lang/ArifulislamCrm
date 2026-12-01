@@ -41,9 +41,26 @@ function isSent(k) {
   return Object.prototype.hasOwnProperty.call(sent, k);
 }
 
+let lastPersistError = null;
+
+// The key is remembered in memory first, so even if the disk write fails the
+// same event is not sent twice by this process. A failed write is recorded for
+// /healthz instead of being thrown: by the time this runs the event has
+// already reached Meta, and an exception here would only hide that.
 function markSent(k, info) {
   sent[k] = { at: new Date().toISOString(), ...(info || {}) };
-  persist();
+  try {
+    persist();
+    lastPersistError = null;
+    return true;
+  } catch (err) {
+    lastPersistError = err.message;
+    return false;
+  }
+}
+
+function status() {
+  return { file: FILE, records: Object.keys(sent).length, last_write_error: lastPersistError };
 }
 
 function count() {
@@ -69,4 +86,4 @@ function release(k) {
   pending.delete(k);
 }
 
-module.exports = { key, load, isSent, markSent, count, claim, release, FILE };
+module.exports = { key, load, isSent, markSent, count, claim, release, status, FILE };

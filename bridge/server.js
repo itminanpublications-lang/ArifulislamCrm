@@ -6,6 +6,14 @@
 //
 // Labels no longer send Meta events. The meta_lead_stage conversation custom
 // attribute drives Meta Conversions API for Business Messaging instead.
+//
+// GET/HEAD /panel/ serves the static CRM side panel (see panel.js). Caddy sends
+// only /panel/* here; /webhook and /healthz are never routed from outside.
+
+// Must stay first: it clears unreplaced CHANGE_ME values and unusable numbers
+// from process.env BEFORE the modules below read their settings.
+const startup = require('./startup');
+const envNotes = startup.normalizeEnv();
 
 const http = require('node:http');
 const crypto = require('node:crypto');
@@ -17,6 +25,7 @@ const referral = require('./referral');
 const ledger = require('./ledger');
 const report = require('./report');
 const stage = require('./stage');
+const panel = require('./panel');
 
 const PORT = Number(process.env.PORT || 3000);
 const SECRET = process.env.CHATWOOT_WEBHOOK_SECRET || '';
@@ -28,6 +37,11 @@ function log(level, fields) {
   const line = JSON.stringify({ ts: new Date().toISOString(), level, ...fields });
   process.stdout.write(`${capi.maskSecrets(line)}\n`);
 }
+
+// What /healthz reports about the start-up config check.
+let configState = { status: 'starting', errors: 0, warnings: 0, features_with_problems: [] };
+
+startup.installProcessGuards(log);
 
 function readBody(req) {
   return new Promise((resolve, reject) => {
@@ -141,13 +155,22 @@ const server = http.createServer(async (req, res) => {
       test_mode: capi.TEST_MODE,
       token_present: capi.hasToken,
       secret_present: Boolean(SECRET),
+      config: configState,
       sent_records: store.count(),
+      state: store.status(),
       stage: stage.stats,
       followups: followups.stats,
       referrals: referral.stats,
       ledger: ledger.stats,
       report: report.stats
     });
+    return;
+  }
+
+  // The panel is matched on the raw path and answered here, so a path that
+  // starts with /panel/ can never reach the webhook route below.
+  if (panel.handles(req.url)) {
+    panel.handle(req, res);
     return;
   }
 
@@ -222,6 +245,23 @@ const server = http.createServer(async (req, res) => {
   }
 });
 
+// One failing component must not stop the others, and must not stop the
+// container: it is logged and the rest keeps running.
+function safeStart(name, fn) {
+  try {
+    fn();
+  } catch (err) {
+    log('error', { msg: `${name} failed to start`, error: err.message, note: 'the other parts keep running' });
+  }
+}
+
+// If the web port cannot be opened there is nothing useful to keep alive, so
+// exit with a clear line and let Docker restart it.
+server.on('error', (err) => {
+  log('error', { msg: 'bridge http server error', code: err.code || null, error: err.message, port: PORT });
+  process.exit(1);
+});
+
 const loaded = store.load();
 server.listen(PORT, '0.0.0.0', () => {
   log('info', {
@@ -245,14 +285,28 @@ server.listen(PORT, '0.0.0.0', () => {
     waba_id_present: Boolean(stage.WHATSAPP_BUSINESS_ACCOUNT_ID)
   });
 
+  // Say clearly what is missing, before the parts below start (and possibly
+  // log their own refusals).
+  safeStart('config check', () => {
+    configState = startup.logConfigCheck(log, {
+      env: process.env,
+      notes: envNotes,
+      ctx: {
+        datasetConfigured: Boolean(capi.datasets.default)
+          || Object.keys(capi.datasets.byInboxId || {}).length > 0,
+        datasetsError: capi.datasetsError
+      }
+    });
+  });
+
   // Follow-up reminders run on their own timer, independently of the webhook
   // path above. Started after listen so /healthz answers straight away.
-  followups.start(log);
+  safeStart('follow-up reminders', () => followups.start(log));
 
   // The ledger opens before the report, which reads from it. The report may
   // refuse to start (no password); the ledger records sales regardless.
-  ledger.start(log);
-  report.start(log);
+  safeStart('sales ledger', () => ledger.start(log));
+  safeStart('sales report', () => report.start(log));
 });
 
 for (const signal of ['SIGTERM', 'SIGINT']) {

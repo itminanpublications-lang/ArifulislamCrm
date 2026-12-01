@@ -1,0 +1,18 @@
+/* Placeholder styles. Served from this origin only (CSP default-src 'self'). */
+body {
+  margin: 0;
+  padding: 16px;
+  font: 14px/1.5 system-ui, sans-serif;
+  color: #1f2d3d;
+  background: #ffffff;
+}
+
+h1 {
+  margin: 0 0 8px;
+  font-size: 16px;
+}
+
+p {
+  margin: 0;
+  color: #5b6b7b;
+}

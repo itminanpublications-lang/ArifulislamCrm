@@ -1,0 +1,243 @@
+# Bridge + Caddy for Hostinger Docker Manager ("Compose manually").
+#
+# This file is a COPY-AND-PASTE source, not something you deploy on its own:
+#   1. Copy the whole `bridge:` block into the `services:` part of your YAML.
+#   2. REPLACE your current `caddy:` block with the one below. Keep your own
+#      `image:`, `ports:` and `volumes:` lines if they differ; the ones here are
+#      what I assumed. Keep the caddy_data volume: it holds the HTTPS
+#      certificate, and losing it makes Caddy ask for a new one.
+#   3. Add bridge_state, caddy_data and caddy_config under `volumes:` if they
+#      are not there already (they are listed at the bottom).
+#   4. Replace every CHANGE_ME. A value left as CHANGE_ME is treated as NOT SET:
+#      the bridge still starts and its log says which variable is missing.
+#   5. If your YAML has a `networks:` section, give `bridge:` the same
+#      `networks:` lines that `rails:` has.
+#
+# Chatwoot reaches the bridge at http://bridge:3000/webhook. The setup script
+# already registers exactly that URL, and rails needs
+# SAFE_FETCH_ALLOW_PRIVATE_NETWORK=true (you have it) to call a private address.
+#
+# The bridge publishes NO port. It is reachable only inside the Docker network
+# as bridge:3000. From the internet, Caddy forwards ONLY /panel/* to it;
+# /webhook and /healthz are never routed from outside.
+#
+# Pull access: the image must be readable by the VPS. Either make the ghcr.io
+# package public, or add a GitHub credential in Hostinger Docker Manager >
+# Credentials. If the pull fails, the whole project deploy may fail with it.
+
+services:
+
+  bridge:
+    image: ghcr.io/itminanpublications-lang/arifulislamcrm-bridge:latest
+    restart: unless-stopped
+    depends_on:
+      - rails
+    # No `ports:` on purpose.
+    volumes:
+      # Dedup record, follow-up state and the sales database. Keep this volume:
+      # without it a restart forgets which events were already sent to Meta.
+      - bridge_state:/state
+    environment:
+      # ---- link to Chatwoot ----------------------------------------------
+
+      # Secret Chatwoot signs every webhook with. The bridge rejects anything
+      # not signed with it. Get it: the line <<<SECRET:...>>> in the init
+      # container logs (printed by auto_setup.rb). Without it every webhook is
+      # refused.
+      - CHATWOOT_WEBHOOK_SECRET=CHANGE_ME
+
+      # Webhooks older (or newer) than this many seconds are refused. Leave it.
+      - SIGNATURE_MAX_AGE_SECONDS=300
+
+      # Chatwoot's address inside the Docker network. Leave it.
+      - CHATWOOT_BASE_URL=http://rails:3000
+
+      # Chatwoot account number, the N in /app/accounts/N/... (Amar Shop Crm = 1).
+      # Only one account is supported for now.
+      - CHATWOOT_ACCOUNT_ID=1
+
+      # Token of the "Follow-up Bot" agent bot. It writes the private notes and
+      # reopens conversations. Get it: the line <<<BOTTOKEN:...>>> in the init
+      # container logs.
+      - CHATWOOT_BOT_TOKEN=CHANGE_ME
+
+      # Token of the "Automation" administrator user. It only reads (search,
+      # contacts, the Messenger page_id). Get it: the line <<<ADMINTOKEN:...>>>
+      # in the init container logs.
+      - CHATWOOT_ADMIN_TOKEN=CHANGE_ME
+
+      # Milliseconds the bridge waits for each call to Chatwoot before it gives
+      # up. Leave it.
+      - CHATWOOT_TIMEOUT_MS=15000
+
+      # ---- Meta Conversions API (Business Messaging) ----------------------
+
+      # Meta system-user access token with page_events (Messenger) and
+      # whatsapp_business_manage_events (WhatsApp). Get it: Meta Business
+      # Settings > Users > System users > your user > Generate token.
+      - META_ACCESS_TOKEN=CHANGE_ME
+
+      # Graph API version used in the events URL.
+      - META_API_VERSION=v27.0
+
+      # The Meta dataset that receives the events. Get it: Meta Events Manager >
+      # Data sources > your dataset > Dataset ID. If Messenger and WhatsApp have
+      # different datasets, put the Messenger/Page one here and list the other
+      # in META_DATASET_BY_INBOX below.
+      - META_DATASET_ID=CHANGE_ME
+
+      # Optional. A dataset per Chatwoot inbox, as JSON: inbox id -> dataset id,
+      # for example {"3":"111111111111111","7":"222222222222222"}. Get the inbox
+      # id: Chatwoot > Settings > Inboxes > the inbox, the number in the URL.
+      # Leave {} to use META_DATASET_ID for every inbox.
+      - 'META_DATASET_BY_INBOX={}'
+
+      # Test events: Meta Events Manager > Test events > "Test event code".
+      # Events carry it while TEST_MODE is true, so they show under Test events
+      # and do not count as real ones. Empty = none.
+      - META_TEST_EVENT_CODE=
+
+      # true = attach the test event code. With true and NO code above, events
+      # are sent to Meta as REAL events.
+      - TEST_MODE=true
+
+      # true = log the event that WOULD be sent, send nothing. Start with true,
+      # check the log, then set false.
+      - DRY_RUN=true
+
+      # Switch for the lead-stage events (Intake, Qualified, Converted). true/false.
+      - STAGE_CAPI_ENABLED=true
+
+      # Currency of the Purchase value (the contact's order_value_bdt).
+      - PURCHASE_CURRENCY=BDT
+
+      # Your WhatsApp Business Account ID. Get it: Meta Business Settings >
+      # Accounts > WhatsApp accounts > the account ID. Without it no WhatsApp
+      # event is sent (Messenger is not affected).
+      - WHATSAPP_BUSINESS_ACCOUNT_ID=CHANGE_ME
+
+      # Your Facebook Page ID, used as a fallback. The Messenger page_id is read
+      # from the Chatwoot inbox; this is used if that lookup fails, and on the
+      # WhatsApp path without a click id. Get it: Facebook Page > About, or Meta
+      # Business Settings > Accounts > Pages.
+      - PAGE_ID=CHANGE_ME
+
+      # Old label-event field of the previous design. Labels no longer send
+      # events. Keep it empty.
+      - CAPI_EVENT_LABELS=
+
+      # Old label-event field (the "lead_event_source" name). Not used by the
+      # lead-stage events. Leave it.
+      - LEAD_EVENT_SOURCE=Ariful Islam CRM
+
+      # ---- web server and state -------------------------------------------
+
+      # Port of the bridge inside the Docker network. Leave it at 3000: Caddy and
+      # the Chatwoot webhook both use bridge:3000.
+      - PORT=3000
+
+      # Where the "already sent to Meta" record is kept. Leave it (inside the
+      # bridge_state volume).
+      - STATE_FILE=/state/sent.json
+
+      # ---- follow-up reminders --------------------------------------------
+
+      # true/false. Reopens a conversation and leaves a private note when its
+      # follow_up_date is due. Needs both Chatwoot tokens above.
+      - FOLLOWUP_ENABLED=true
+
+      # How often the reminder job looks, in minutes.
+      - FOLLOWUP_INTERVAL_MINUTES=15
+
+      # Seconds to wait after start-up before the first look, so Chatwoot is up.
+      - FOLLOWUP_STARTUP_DELAY_SECONDS=10
+
+      # Time zone that decides what "today" is for follow_up_date.
+      - FOLLOWUP_TIMEZONE=Asia/Dhaka
+
+      # Label added to a conversation whose follow-up is due.
+      - FOLLOWUP_LABEL=follow-up-due
+
+      # Most reminders handled in one look.
+      - FOLLOWUP_MAX_PER_RUN=50
+
+      # Where the "already reminded" record is kept. Leave it.
+      - FOLLOWUP_STATE_FILE=/state/followups.json
+
+      # ---- lead source from ads -------------------------------------------
+
+      # true/false. Saves the ad id and click id from a Click-to-WhatsApp ad on
+      # the conversation. Needs both Chatwoot tokens.
+      - REFERRAL_ENABLED=true
+
+      # ---- sales ledger and report ----------------------------------------
+
+      # true/false. Records confirmed/cancelled sales per conversation.
+      - LEDGER_ENABLED=true
+
+      # The ledger database file. Leave it (inside the bridge_state volume).
+      - LEDGER_DB_FILE=/state/sales.db
+
+      # Port of the sales report page, inside the Docker network only. This
+      # compose file does not publish or route it, so for now you can reach it
+      # only with docker exec.
+      - REPORT_PORT=3100
+
+      # Login name of the sales report page.
+      - REPORT_USER=admin
+
+      # Password of the sales report page: choose your own, at least 12
+      # characters. Shorter or CHANGE_ME = the report page does not start (the
+      # ledger still records sales).
+      - REPORT_PASSWORD=CHANGE_ME
+
+      # Wrong passwords allowed before an address is blocked.
+      - REPORT_MAX_FAILURES=5
+
+      # Minutes an address stays blocked.
+      - REPORT_BLOCK_MINUTES=15
+
+  caddy:
+    image: caddy:2
+    restart: unless-stopped
+    depends_on:
+      - rails
+    # Caddy does NOT depend on the bridge, so a bridge that is down or cannot be
+    # pulled never takes the CRM offline: only /panel/ answers 502 until it is up.
+    ports:
+      - "80:80"
+      - "443:443"
+      - "443:443/udp"
+    volumes:
+      - caddy_data:/data
+      - caddy_config:/config
+    # There is no Caddyfile on disk (Docker Manager cannot mount one), so the
+    # command writes it and then starts Caddy. This replaces:
+    #   caddy reverse-proxy --from crm.itminanpublications.com --to rails:3000
+    # Routing: /panel/* -> the bridge; everything else (including the
+    # WebSocket at /cable) -> Chatwoot, as before.
+    # Change the domain on the first Caddyfile line if yours differs. Do not put
+    # a dollar sign in this text: Docker Compose would treat it as a variable.
+    command:
+      - sh
+      - -c
+      - |
+        cat > /tmp/Caddyfile <<'EOF'
+        crm.itminanpublications.com {
+            redir /panel /panel/ 308
+
+            handle /panel/* {
+                reverse_proxy bridge:3000
+            }
+
+            handle {
+                reverse_proxy rails:3000
+            }
+        }
+        EOF
+        exec caddy run --config /tmp/Caddyfile --adapter caddyfile
+
+volumes:
+  bridge_state:
+  caddy_data:
+  caddy_config:

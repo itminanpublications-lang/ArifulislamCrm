@@ -1,0 +1,32 @@
+# Nothing in this list may ever end up inside the image.
+# (The GitHub Actions build only sees git-tracked files anyway; this protects a
+# build run on a developer machine, where .env and datasets.json do exist.)
+
+# Secrets and per-installation settings
+.env
+.env.*
+*.env
+datasets.json
+datasets.example.json
+
+# Databases, state and logs
+state/
+sent.json
+followups.json
+sales.db*
+*.db
+*.db-wal
+*.db-shm
+*.sqlite
+*.sqlite3
+*.log
+
+# Dependencies, tests, VCS and docs
+node_modules/
+npm-debug.log*
+test/
+.git
+.gitignore
+.dockerignore
+Dockerfile
+README.md

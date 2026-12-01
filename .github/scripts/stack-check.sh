@@ -1,0 +1,147 @@
+#!/usr/bin/env bash
+# Routing test for docs/bridge-service-snippet.yaml, with the REAL caddy:2 image
+# and the REAL bridge image. Run by the "Stack check" workflow; needs no secret.
+#
+#   usage: stack-check.sh <bridge-image>      (an image already present locally)
+#
+# The snippet is merged with a tiny override that adds a fake `rails` (a node
+# one-liner that answers "RAILS <method> <url>"), so the test can tell which
+# upstream answered. Only three things are changed in a COPY of the snippet:
+# the domain becomes `localhost` (Caddy cannot get a certificate for the real
+# one here) and the three host ports move to high numbers. The caddy `command`
+# (the sh -c heredoc) and the whole bridge block run exactly as written.
+#
+# What it proves:
+#   - the snippet is valid Docker Compose
+#   - the sh -c / heredoc really produces a Caddyfile that Caddy accepts
+#   - / and /api/... and /webhook and /healthz go to rails, never to the bridge
+#   - /panel/ goes to the bridge, /panel redirects, path tricks do not leak
+#   - Caddy starts and serves the CRM while the bridge is DOWN (/panel/ = 502)
+#   - the bridge container publishes no port
+set -euo pipefail
+
+BRIDGE_IMAGE="${1:?usage: $0 <bridge-image>}"
+SNIPPET="docs/bridge-service-snippet.yaml"
+WORK="$(mktemp -d)"
+PROJECT="stackcheck"
+HTTPS_PORT=18443
+BASE="https://localhost:${HTTPS_PORT}"
+
+compose() {
+  docker compose -p "$PROJECT" -f "$WORK/snippet.yaml" -f "$WORK/ci.yaml" "$@"
+}
+fail() {
+  echo "STACK CHECK FAILED: $*" >&2
+  echo "---- docker compose ps ----" >&2
+  compose ps -a >&2 || true
+  echo "---- caddy log ----" >&2
+  compose logs --no-color caddy 2>&1 | tail -60 >&2 || true
+  echo "---- bridge log ----" >&2
+  compose logs --no-color bridge 2>&1 | tail -30 >&2 || true
+  exit 1
+}
+cleanup() { compose down -v --remove-orphans >/dev/null 2>&1 || true; }
+trap cleanup EXIT
+
+# Plain helpers. curl talks to 127.0.0.1 but sends the name `localhost`.
+curlc() { curl -sk --max-time 10 --resolve "localhost:${HTTPS_PORT}:127.0.0.1" "$@"; }
+expect_eq() { # <what> <got> <want>
+  [ "$2" = "$3" ] || fail "$1: got '$2', wanted '$3'"
+}
+has() { grep -q -- "$1" <<<"$2"; }
+
+echo "== prepare a test copy of the snippet =="
+sed -e 's/crm\.itminanpublications\.com/localhost/g' \
+    -e 's/"443:443\/udp"/"18443:443\/udp"/' \
+    -e 's/"443:443"/"18443:443"/' \
+    -e 's/"80:80"/"18080:80"/' \
+    "$SNIPPET" > "$WORK/snippet.yaml"
+grep -n 'localhost\|18443\|18080' "$WORK/snippet.yaml" | head
+
+cat > "$WORK/ci.yaml" <<EOF
+services:
+  rails:
+    image: node:22-alpine
+    restart: "no"
+    command:
+      - node
+      - -e
+      - "require('http').createServer((q,s)=>{s.setHeader('x-upstream','rails');s.end('RAILS '+q.method+' '+q.url)}).listen(3000)"
+  bridge:
+    image: ${BRIDGE_IMAGE}
+    pull_policy: never
+EOF
+
+echo "== 1. the snippet is valid Docker Compose =="
+compose config -q || fail "docker compose config rejected the snippet"
+
+echo "== 2. start rails + caddy, with the bridge DOWN =="
+compose up -d rails caddy
+for i in $(seq 1 40); do
+  body="$(curlc "$BASE/" 2>/dev/null || true)"
+  [ "$body" = "RAILS GET /" ] && break
+  sleep 1
+done
+expect_eq "GET / while the bridge is down" "$body" "RAILS GET /"
+
+echo "-- the Caddyfile the heredoc wrote:"
+compose exec -T caddy cat /tmp/Caddyfile
+compose exec -T caddy caddy validate --config /tmp/Caddyfile --adapter caddyfile || fail "caddy validate rejected the Caddyfile"
+
+panel_down="$(curlc -o /dev/null -w '%{http_code}' "$BASE/panel/")"
+expect_eq "GET /panel/ while the bridge is down" "$panel_down" "502"
+expect_eq "GET /api/v1/profile while the bridge is down" "$(curlc "$BASE/api/v1/profile?x=1")" "RAILS GET /api/v1/profile?x=1"
+
+echo "== 3. start the bridge =="
+compose up -d bridge
+for i in $(seq 1 40); do
+  code="$(curlc -o /dev/null -w '%{http_code}' "$BASE/panel/" || true)"
+  [ "$code" = "200" ] && break
+  sleep 1
+done
+expect_eq "GET /panel/ once the bridge is up" "$code" "200"
+
+echo "== 4. routing =="
+expect_eq "GET /" "$(curlc "$BASE/")" "RAILS GET /"
+expect_eq "GET /app/accounts/1/dashboard" "$(curlc "$BASE/app/accounts/1/dashboard")" "RAILS GET /app/accounts/1/dashboard"
+expect_eq "GET /api/v1/profile" "$(curlc "$BASE/api/v1/profile")" "RAILS GET /api/v1/profile"
+expect_eq "POST /webhook goes to rails, not the bridge" "$(curlc -X POST -d '{}' "$BASE/webhook")" "RAILS POST /webhook"
+expect_eq "GET /healthz goes to rails, not the bridge" "$(curlc "$BASE/healthz")" "RAILS GET /healthz"
+expect_eq "GET /panelx goes to rails" "$(curlc "$BASE/panelx")" "RAILS GET /panelx"
+
+panel_headers="$(curlc -D - -o /dev/null "$BASE/panel/")"
+echo "$panel_headers"
+has "HTTP/[0-9.]* 200" "$panel_headers" || fail "/panel/ is not 200"
+grep -qi "^content-security-policy: .*default-src 'self'" <<<"$panel_headers" || fail "no CSP default-src on /panel/"
+grep -qi "^content-security-policy: .*frame-ancestors 'self'" <<<"$panel_headers" || fail "no CSP frame-ancestors on /panel/"
+has 'Lead panel' "$(curlc "$BASE/panel/")" || fail "the /panel/ body is not the bridge placeholder"
+panel_css="$(curlc -D - -o /dev/null "$BASE/panel/panel.css")"
+grep -qi '^content-type: text/css' <<<"$panel_css" || fail "/panel/panel.css is not text/css"
+
+redirect="$(curlc -D - -o /dev/null "$BASE/panel")"
+echo "$redirect"
+has 'HTTP/[0-9.]* 308' "$redirect" || fail "/panel does not redirect with 308"
+grep -qi '^location: /panel/' <<<"$redirect" || fail "/panel does not redirect to /panel/"
+
+echo "== 5. path tricks do not expose the bridge =="
+for trick in '/panel/../healthz' '/panel/%2e%2e/healthz' '/panel/..%2fhealthz' '/panel/../webhook' '/panel/../server.js'; do
+  out="$(curlc --path-as-is "$BASE$trick")"
+  if has '"ok":true' "$out" || has 'use strict' "$out"; then fail "$trick reached the bridge: $out"; fi
+  echo "$trick -> ${out:0:60}"
+done
+
+echo "== 6. the bridge publishes no port =="
+bridge_id="$(compose ps -q bridge)"
+ports="$(docker inspect -f '{{json .NetworkSettings.Ports}}' "$bridge_id")"
+echo "bridge ports: $ports"
+has '"HostPort"' "$ports" && fail "the bridge publishes a port: $ports"
+if curl -s --max-time 3 -o /dev/null "http://127.0.0.1:3000/healthz"; then fail "the bridge answers on host port 3000"; fi
+if curl -s --max-time 3 -o /dev/null "http://127.0.0.1:3100/"; then fail "the report port answers on host port 3100"; fi
+
+echo "== 7. the bridge logs that it started without config, and stays up =="
+sleep 3
+bridge_log="$(compose logs --no-color bridge 2>&1)"
+has 'startup config check' "$bridge_log" || fail "no 'startup config check' in the bridge log"
+[ "$(docker inspect -f '{{.State.Running}}' "$bridge_id")" = "true" ] || fail "the bridge is not running"
+
+echo "STACK CHECK PASSED"

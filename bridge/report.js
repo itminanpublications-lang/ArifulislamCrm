@@ -410,6 +410,12 @@ function start(log) {
   }
 
   const server = http.createServer(handler(log));
+  // A port clash must not take the webhook receiver down with it.
+  server.on('error', (err) => {
+    stats.listening = false;
+    stats.refused_reason = `listen failed: ${err.code || err.message}`;
+    log('error', { msg: 'sales report listener failed', port: PORT, error: err.message });
+  });
   server.listen(PORT, '0.0.0.0', () => {
     stats.listening = true;
     stats.refused_reason = null;
@@ -419,7 +425,7 @@ function start(log) {
       user: USER,
       max_failures: MAX_FAILURES,
       block_minutes: BLOCK_MINUTES,
-      note: 'published as 127.0.0.1:3100 only; the webhook port is not published'
+      note: 'the container does not publish this port; it is reachable only from inside the Docker network (or docker exec) until it is routed'
     });
   });
   return server;
