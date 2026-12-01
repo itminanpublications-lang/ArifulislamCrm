@@ -8,8 +8,10 @@
 //                          through it, so the private note is authored by the
 //                          bot rather than by a person.
 //   CHATWOOT_ADMIN_TOKEN - the dedicated "Automation" administrator user.
-//                          Used ONLY to search. An agent bot token cannot do
-//                          that: BOT_ACCESSIBLE_ENDPOINTS in
+//                          Used only for READS: searching conversations,
+//                          reading contacts, and the page_id of a Messenger
+//                          inbox. An agent bot token cannot search:
+//                          BOT_ACCESSIBLE_ENDPOINTS in
 //                          app/controllers/concerns/access_token_auth_helper.rb
 //                          allows a bot show/toggle_status/custom_attributes,
 //                          messages#create and labels#index|create, but not
@@ -171,11 +173,6 @@ async function getContact(contactId) {
   return (out && out.payload) || null;
 }
 
-async function getContactInboxes(contactId) {
-  const out = await request('GET', `${acc()}/contacts/${contactId}/contact_inboxes`, { token: ADMIN_TOKEN });
-  return (out && out.payload) || [];
-}
-
 // Unlike the conversation endpoint above, this one merges server side:
 // ContactsController#contact_custom_attributes does
 // @contact.custom_attributes.merge(...), so other attributes survive.
@@ -184,6 +181,19 @@ async function updateContactCustomAttributes(contactId, attributes) {
     token: ADMIN_TOKEN,
     body: { custom_attributes: attributes }
   });
+}
+
+// --- inboxes: the Automation user's token --------------------------------
+//
+// Used only to read the Facebook page_id of a Messenger inbox. InboxPolicy
+// #show? checks Current.user.assigned_inboxes, which for an administrator is
+// every inbox of the account (User#assigned_inboxes). The response is the
+// inbox object itself with no payload wrapper
+// (api/v1/accounts/inboxes/show.json.jbuilder); a Facebook Page inbox carries
+// `page_id`. Do not call this for a WhatsApp inbox: for an administrator that
+// response includes provider_config, which holds the WhatsApp API key.
+async function getInbox(inboxId) {
+  return request('GET', `${acc()}/inboxes/${inboxId}`, { token: ADMIN_TOKEN });
 }
 
 module.exports = {
@@ -202,6 +212,6 @@ module.exports = {
   setConversationCustomAttributes,
   postPrivateNote,
   getContact,
-  getContactInboxes,
+  getInbox,
   updateContactCustomAttributes
 };

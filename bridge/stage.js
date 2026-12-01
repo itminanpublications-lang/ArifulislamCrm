@@ -6,13 +6,47 @@
 // Stage mapping:
 //   Intake        -> LeadSubmitted
 //   Qualified     -> QualifiedLead
-//   Converted     -> Purchase (requires order_value_bdt; posts a note if missing)
+//   Converted     -> Purchase (requires the contact's order_value_bdt; posts a
+//                    private note and sends nothing if it is missing)
 //   Lost          -> no event
 //   Not qualified -> no event
 //
-// Channel detection: the inbox_id is looked up in MESSENGER_INBOX_IDS.
-//   - Present  -> Messenger path  (page_id + page_scoped_user_id from contact_inbox)
-//   - Absent   -> WhatsApp path   (ctwa_clid when available, else hashed phone)
+// Where the stage change is read from (Chatwoot v4.20.2):
+//   app/listeners/base_listener.rb#extract_changed_attributes builds
+//   changed_attributes as an ARRAY of one-key objects:
+//     [{ "custom_attributes": { "previous_value": {...}, "current_value": {...} } },
+//      { "updated_at": { ... } }]
+//
+// Channel, read from the webhook payload itself
+// (app/presenters/conversations/event_data_presenter.rb):
+//   channel "Channel::FacebookPage" -> Messenger, unless the conversation's
+//       additional_attributes.type is "instagram_direct_message". Instagram DMs
+//       that arrive through a Facebook Page inbox are created that way by
+//       app/builders/messages/instagram/messenger/message_builder.rb.
+//   channel "Channel::Whatsapp"     -> WhatsApp
+//   anything else (website, Instagram, email, SMS, ...) -> nothing is sent.
+//
+// user_data per channel follows the samples in Meta's "Conversions API for
+// Business Messaging" guide. The guide does not label any field as required
+// or optional, so the fields in its samples are treated as the minimum, and
+// nothing outside them is sent:
+//   messenger                  page_id + page_scoped_user_id
+//                                page_id: from the inbox (Chatwoot API), env
+//                                PAGE_ID only as a fallback
+//                                PSID: contact_inbox.source_id in the payload
+//   whatsapp, ctwa_clid known  whatsapp_business_account_id + ctwa_clid
+//   whatsapp, no ctwa_clid     whatsapp_business_account_id + hashed ph / em,
+//                              plus page_id (env PAGE_ID) when set. The guide
+//                              says to include page_id on this path whenever
+//                              it is known.
+// When a required identifier is missing, nothing is sent and a warning is
+// logged.
+//
+// Multi-account: NOT supported yet. Chatwoot API calls (inbox lookup, private
+// note) use CHATWOOT_ACCOUNT_ID from the env, PAGE_ID and
+// WHATSAPP_BUSINESS_ACCOUNT_ID are single values, and datasets.json maps inbox
+// ids only. A webhook from any other account is handled as if it came from
+// that one account. Fix this before a second account goes live.
 
 const capi = require('./capi');
 const store = require('./store');
@@ -21,21 +55,18 @@ const cw = require('./chatwoot');
 const ENABLED = /^true$/i.test(process.env.STAGE_CAPI_ENABLED || 'true');
 const DRY_RUN = /^true$/i.test(process.env.DRY_RUN || 'false');
 
-const PAGE_ID = process.env.PAGE_ID || '';
-const WHATSAPP_BUSINESS_ACCOUNT_ID = process.env.WHATSAPP_BUSINESS_ACCOUNT_ID || '';
-
-const MESSENGER_INBOX_IDS = new Set(
-  (process.env.MESSENGER_INBOX_IDS || '')
-    .split(',')
-    .map((s) => s.trim())
-    .filter(Boolean)
-);
+const PAGE_ID = (process.env.PAGE_ID || '').trim();
+const WHATSAPP_BUSINESS_ACCOUNT_ID = (process.env.WHATSAPP_BUSINESS_ACCOUNT_ID || '').trim();
 
 const STAGE_MAP = {
   intake: 'LeadSubmitted',
   qualified: 'QualifiedLead',
   converted: 'Purchase'
 };
+
+const CHANNEL_TYPE_FACEBOOK = 'Channel::FacebookPage';
+const CHANNEL_TYPE_WHATSAPP = 'Channel::Whatsapp';
+const INSTAGRAM_DM_TYPE = 'instagram_direct_message';
 
 const stats = {
   enabled: ENABLED,
@@ -46,58 +77,166 @@ const stats = {
   last_error: null
 };
 
-function extractStageChange(payload) {
-  const changed = payload.changed_attributes || {};
-  if (!changed.custom_attributes) return null;
+// --- reading the webhook --------------------------------------------------
 
-  const prev = changed.custom_attributes.previous_value || {};
-  const curr = changed.custom_attributes.current_value || {};
-  const newStage = curr.meta_lead_stage;
-  const oldStage = prev.meta_lead_stage;
-
-  if (!newStage || newStage === oldStage) return null;
-  return String(newStage).trim();
-}
-
-function isMessengerInbox(inboxId) {
-  return MESSENGER_INBOX_IDS.has(String(inboxId));
-}
-
-function buildMessengerUserData(pageId, pageScopedUserId) {
-  const ud = {};
-  if (pageId) ud.page_id = pageId;
-  if (pageScopedUserId) ud.page_scoped_user_id = pageScopedUserId;
-  return ud;
-}
-
-function buildWhatsappUserData(wabaId, ctwaClid, contact) {
-  if (ctwaClid) {
-    const ud = {};
-    if (wabaId) ud.whatsapp_business_account_id = wabaId;
-    ud.ctwa_clid = ctwaClid;
-    return { userData: ud, matchPath: 'ctwa_clid' };
-  }
-
-  // Fallback: hashed phone + page_id
-  const ud = {};
-  if (wabaId) ud.whatsapp_business_account_id = wabaId;
-  if (PAGE_ID) ud.page_id = PAGE_ID;
-
-  const phoneRaw = contact.phone_number || '';
-  if (phoneRaw) {
-    const digits = String(phoneRaw).trim().replace(/\D/g, '').replace(/^0+/, '');
-    if (digits.length >= 8) {
-      ud.ph = [capi.sha256Hex(digits)];
+// changed_attributes is an array of one-key objects. Returns the
+// { previous_value, current_value } pair for `attribute`, or null.
+function findChange(changedAttributes, attribute) {
+  if (!Array.isArray(changedAttributes)) return null;
+  for (const entry of changedAttributes) {
+    if (entry && typeof entry === 'object' && Object.prototype.hasOwnProperty.call(entry, attribute)) {
+      return entry[attribute] || null;
     }
   }
+  return null;
+}
 
-  const emailRaw = contact.email || '';
-  if (emailRaw) {
-    ud.em = [capi.sha256Hex(capi.normalizeEmail(emailRaw))];
+function stageValue(attrs) {
+  if (!attrs || typeof attrs !== 'object') return '';
+  const raw = attrs.meta_lead_stage;
+  return raw === undefined || raw === null ? '' : String(raw).trim();
+}
+
+// The new meta_lead_stage, or null when this webhook did not change it.
+function extractStageChange(payload) {
+  const change = findChange(payload.changed_attributes, 'custom_attributes');
+  if (!change) return null;
+
+  const newStage = stageValue(change.current_value);
+  const oldStage = stageValue(change.previous_value);
+  if (!newStage || newStage === oldStage) return null;
+  return newStage;
+}
+
+function detectChannel(payload) {
+  const inboxType = payload.channel || null;
+
+  if (inboxType === CHANNEL_TYPE_FACEBOOK) {
+    const conversationType = payload.additional_attributes && payload.additional_attributes.type;
+    if (conversationType === INSTAGRAM_DM_TYPE) {
+      return { channel: null, inboxType, reason: 'Instagram conversation in a Facebook Page inbox' };
+    }
+    return { channel: 'messenger', inboxType };
   }
 
-  return { userData: ud, matchPath: 'hashed_phone' };
+  if (inboxType === CHANNEL_TYPE_WHATSAPP) return { channel: 'whatsapp', inboxType };
+
+  return { channel: null, inboxType, reason: 'inbox is not Facebook Messenger or WhatsApp' };
 }
+
+// For a Facebook Page inbox, contact_inbox.source_id is the page-scoped user
+// id (PSID). The payload carries the whole contact_inbox record.
+function psidFromPayload(payload) {
+  const contactInbox = payload.contact_inbox;
+  if (!contactInbox || typeof contactInbox !== 'object') return null;
+  if (contactInbox.inbox_id !== undefined && contactInbox.inbox_id !== null
+      && String(contactInbox.inbox_id) !== String(payload.inbox_id)) {
+    return null;
+  }
+  return contactInbox.source_id ? String(contactInbox.source_id).trim() || null : null;
+}
+
+// --- page_id --------------------------------------------------------------
+
+// An inbox's page_id never changes, so a successful lookup is kept for the
+// life of the process. Failures are not cached, so the next event retries.
+const inboxPageIds = new Map();
+
+async function resolvePageId(inboxId, warnings) {
+  const cacheKey = String(inboxId);
+  if (inboxPageIds.has(cacheKey)) return { pageId: inboxPageIds.get(cacheKey), source: 'inbox' };
+
+  try {
+    const inbox = await cw.getInbox(inboxId);
+    const pageId = inbox && inbox.channel_type === CHANNEL_TYPE_FACEBOOK && inbox.page_id
+      ? String(inbox.page_id).trim()
+      : '';
+    if (pageId) {
+      inboxPageIds.set(cacheKey, pageId);
+      return { pageId, source: 'inbox' };
+    }
+    warnings.push('inbox lookup returned no page_id');
+  } catch (err) {
+    warnings.push(`inbox lookup failed: ${err.message}`);
+  }
+
+  if (PAGE_ID) return { pageId: PAGE_ID, source: 'env' };
+  return { pageId: null, source: null };
+}
+
+// --- user_data ------------------------------------------------------------
+
+async function buildMessengerUserData(payload, warnings) {
+  const psid = psidFromPayload(payload);
+  if (!psid) {
+    return { skip: 'no_psid', reason: 'contact_inbox.source_id (PSID) is missing from the payload' };
+  }
+
+  const { pageId, source } = await resolvePageId(payload.inbox_id, warnings);
+  if (!pageId) {
+    return { skip: 'no_page_id', reason: 'the inbox gave no page_id and PAGE_ID is not set' };
+  }
+
+  return {
+    userData: { page_id: pageId, page_scoped_user_id: psid },
+    matchPath: `messenger_psid (page_id from ${source})`
+  };
+}
+
+// Meta: digits only, with the country code. Without a leading "+" the
+// country code cannot be trusted, so such a phone is not sent at all.
+function hashedPhone(contact, warnings) {
+  const raw = String(contact.phone_number || '').trim();
+  if (!raw) return null;
+
+  const { digits, hadPlus } = capi.normalizePhone(raw);
+  if (!hadPlus) {
+    warnings.push('phone has no leading "+" (country code unknown), not sent');
+    return null;
+  }
+  if (digits.length < 8) {
+    warnings.push('phone too short after normalisation, not sent');
+    return null;
+  }
+  return capi.sha256Hex(digits);
+}
+
+function buildWhatsappUserData(payload, contact, warnings) {
+  if (!WHATSAPP_BUSINESS_ACCOUNT_ID) {
+    return { skip: 'no_waba_id', reason: 'WHATSAPP_BUSINESS_ACCOUNT_ID is not set' };
+  }
+
+  const convAttrs = payload.custom_attributes || {};
+  const ctwaClid = convAttrs.ctwa_clid ? String(convAttrs.ctwa_clid).trim() : '';
+  if (ctwaClid) {
+    return {
+      userData: { whatsapp_business_account_id: WHATSAPP_BUSINESS_ACCOUNT_ID, ctwa_clid: ctwaClid },
+      matchPath: 'ctwa_clid'
+    };
+  }
+
+  // No click id: hashed customer information instead. Meta matches this only
+  // to ad interactions from the past 7 days, and only in some countries.
+  const userData = { whatsapp_business_account_id: WHATSAPP_BUSINESS_ACCOUNT_ID };
+  const ph = hashedPhone(contact, warnings);
+  if (ph) userData.ph = [ph];
+  const email = String(contact.email || '').trim();
+  if (email) userData.em = [capi.sha256Hex(capi.normalizeEmail(email))];
+
+  if (!userData.ph && !userData.em) {
+    return { skip: 'no_identifier', reason: 'no ctwa_clid, and no usable phone or email to hash' };
+  }
+
+  if (PAGE_ID) {
+    userData.page_id = PAGE_ID;
+  } else {
+    warnings.push('PAGE_ID not set: Meta must derive the Page from the dataset, or rejects the event');
+  }
+
+  return { userData, matchPath: 'hashed_customer_info' };
+}
+
+// --- payload --------------------------------------------------------------
 
 function buildBusinessMessagingEvent({ eventName, eventId, eventTime, messagingChannel, userData, customData }) {
   return {
@@ -119,6 +258,8 @@ function buildBody(event) {
   return body;
 }
 
+// --- handler --------------------------------------------------------------
+
 async function handleStageChange(payload, deliveryId, log) {
   if (!ENABLED) return 'disabled';
 
@@ -131,7 +272,6 @@ async function handleStageChange(payload, deliveryId, log) {
   const conversationId = payload.id;
   const inboxId = payload.inbox_id;
   const contact = payload.meta?.sender || {};
-  const convAttrs = payload.custom_attributes || {};
 
   if (!eventName) {
     log('info', {
@@ -144,7 +284,22 @@ async function handleStageChange(payload, deliveryId, log) {
     return 'no_event_for_stage';
   }
 
-  // Dedup: one stage value sends one event per conversation
+  const { channel, inboxType, reason: channelReason } = detectChannel(payload);
+  if (!channel) {
+    log('info', {
+      msg: 'stage: not sent, unsupported channel',
+      conversation_id: conversationId,
+      inbox_id: inboxId,
+      inbox_type: inboxType,
+      stage: newStage,
+      event_name: eventName,
+      reason: channelReason
+    });
+    stats.skipped += 1;
+    return 'unsupported_channel';
+  }
+
+  // Dedup: one stage value sends one event per conversation.
   const storeKey = store.key(accountId, conversationId, `stage:${stageKey}`);
   if (store.isSent(storeKey)) {
     log('info', {
@@ -182,75 +337,28 @@ async function handleStageChange(payload, deliveryId, log) {
     customData = { value, currency: capi.CURRENCY };
   }
 
-  // Determine channel and build user_data
-  const messenger = isMessengerInbox(inboxId);
-  let messagingChannel;
-  let userData;
-  let matchPath;
   const warnings = [];
+  const built = channel === 'messenger'
+    ? await buildMessengerUserData(payload, warnings)
+    : buildWhatsappUserData(payload, contact, warnings);
 
-  if (messenger) {
-    messagingChannel = 'messenger';
-    const pageId = PAGE_ID;
-    // page_scoped_user_id comes from the contact's source_id for this inbox.
-    // The webhook payload does not include contact_inboxes, so we call the API.
-    let psid = null;
-    if (contact.id) {
-      try {
-        const inboxes = await cw.getContactInboxes(contact.id);
-        const match = (inboxes || []).find((ci) => ci.inbox && ci.inbox.id === inboxId);
-        if (match) psid = match.source_id || null;
-      } catch (err) {
-        warnings.push(`could not fetch contact_inboxes: ${err.message}`);
-      }
-    }
-    if (!psid) warnings.push('no page_scoped_user_id found for this contact and inbox');
-    userData = buildMessengerUserData(pageId, psid);
-    matchPath = 'messenger_psid';
-
-    if (!pageId) {
-      log('warn', {
-        msg: 'stage: no PAGE_ID configured',
-        conversation_id: conversationId,
-        fix: 'set PAGE_ID in bridge/.env'
-      });
-      stats.skipped += 1;
-      return 'no_page_id';
-    }
-    if (!psid) {
-      log('warn', {
-        msg: 'stage: no PSID for Messenger contact',
-        conversation_id: conversationId,
-        contact_id: contact.id,
-        warnings
-      });
-      stats.skipped += 1;
-      return 'no_psid';
-    }
-  } else {
-    messagingChannel = 'whatsapp';
-    const ctwaClid = convAttrs.ctwa_clid || null;
-    const result = buildWhatsappUserData(WHATSAPP_BUSINESS_ACCOUNT_ID, ctwaClid, contact);
-    userData = result.userData;
-    matchPath = result.matchPath;
-
-    if (!WHATSAPP_BUSINESS_ACCOUNT_ID && !ctwaClid) {
-      warnings.push('neither WHATSAPP_BUSINESS_ACCOUNT_ID nor ctwa_clid is available');
-    }
-
-    // The no-click-id path needs at least one customer info param
-    if (!ctwaClid && !userData.ph && !userData.em) {
-      log('warn', {
-        msg: 'stage: no identifier for WhatsApp fallback path',
-        conversation_id: conversationId,
-        reason: 'no ctwa_clid and contact has no phone or email to hash',
-        warnings
-      });
-      stats.skipped += 1;
-      return 'no_identifier';
-    }
+  if (built.skip) {
+    log('warn', {
+      msg: 'stage: not sent, missing identifier',
+      conversation_id: conversationId,
+      inbox_id: inboxId,
+      messaging_channel: channel,
+      stage: newStage,
+      event_name: eventName,
+      outcome: built.skip,
+      reason: built.reason,
+      warnings
+    });
+    stats.skipped += 1;
+    return built.skip;
   }
 
+  const { userData, matchPath } = built;
   const datasetId = capi.datasetFor(inboxId);
   const eventId = `cw-${accountId}-${conversationId}-stage-${stageKey}`;
   const eventTime = Math.floor(Date.now() / 1000);
@@ -259,7 +367,7 @@ async function handleStageChange(payload, deliveryId, log) {
     eventName,
     eventId,
     eventTime,
-    messagingChannel,
+    messagingChannel: channel,
     userData,
     customData
   });
@@ -271,7 +379,7 @@ async function handleStageChange(payload, deliveryId, log) {
       conversation_id: conversationId,
       stage: newStage,
       event_name: eventName,
-      messaging_channel: messagingChannel,
+      messaging_channel: channel,
       match_path: matchPath,
       dataset_id: datasetId,
       warnings,
@@ -281,16 +389,46 @@ async function handleStageChange(payload, deliveryId, log) {
     return 'dry_run';
   }
 
-  const result = await capi.send(datasetId, body);
+  // Claim the key before sending. Two webhooks for the same change can arrive
+  // together, and both pass the isSent check above while the first is still
+  // waiting on Meta. claim() is synchronous, so only one of them gets it.
+  // Meta does not deduplicate Business Messaging events, so this matters.
+  if (!store.claim(storeKey)) {
+    const outcome = store.isSent(storeKey) ? 'already_sent' : 'in_progress';
+    log('info', {
+      msg: outcome === 'already_sent' ? 'stage: already sent' : 'stage: already being sent by another webhook',
+      conversation_id: conversationId,
+      stage: newStage,
+      event_name: eventName
+    });
+    return outcome;
+  }
+
+  let result;
+  try {
+    result = await capi.send(datasetId, body);
+  } catch (err) {
+    result = { ok: false, status: 0, error: `send threw: ${err.message}` };
+  }
+
+  // Always release the claim. After a failure that lets the next stage
+  // change retry; after a success markSent has already recorded the key.
+  try {
+    if (result.ok) {
+      store.markSent(storeKey, { event_name: eventName, event_id: eventId, stage: newStage });
+    }
+  } finally {
+    store.release(storeKey);
+  }
+
   if (result.ok) {
-    store.markSent(storeKey, { event_name: eventName, event_id: eventId, stage: newStage });
     log('info', {
       msg: 'stage: sent',
       conversation_id: conversationId,
       stage: newStage,
       event_name: eventName,
       event_id: eventId,
-      messaging_channel: messagingChannel,
+      messaging_channel: channel,
       match_path: matchPath,
       dataset_id: datasetId,
       test_mode: capi.TEST_MODE,
@@ -322,7 +460,7 @@ async function handleStageChange(payload, deliveryId, log) {
 module.exports = {
   handleStageChange,
   extractStageChange,
-  isMessengerInbox,
+  detectChannel,
   stats,
   ENABLED,
   STAGE_MAP,

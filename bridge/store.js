@@ -50,4 +50,23 @@ function count() {
   return Object.keys(sent).length;
 }
 
-module.exports = { key, load, isSent, markSent, count, FILE };
+// Keys whose send is in flight right now. Kept in memory only, so a crash in
+// the middle of a send leaves nothing behind that would block a retry.
+const pending = new Set();
+
+// Takes a key before sending. Returns false if it was already sent, or if
+// another webhook is sending it right now. Synchronous, so two handlers in
+// this process can never both get true.
+function claim(k) {
+  if (isSent(k) || pending.has(k)) return false;
+  pending.add(k);
+  return true;
+}
+
+// Gives the key back: after markSent on success, or so a failed send can be
+// retried by the next webhook.
+function release(k) {
+  pending.delete(k);
+}
+
+module.exports = { key, load, isSent, markSent, count, claim, release, FILE };

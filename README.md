@@ -55,7 +55,7 @@ Copy-Item bridge\datasets.example.json bridge\datasets.json
 | File | What you must set |
 | --- | --- |
 | `.env` | `SECRET_KEY_BASE`, `POSTGRES_PASSWORD`, `REDIS_PASSWORD` (long random strings) |
-| `bridge/.env` | `META_ACCESS_TOKEN`, `CHATWOOT_WEBHOOK_SECRET`, `CHATWOOT_BOT_TOKEN`, `CHATWOOT_ADMIN_TOKEN`, `REPORT_PASSWORD` (12+ chars), `WHATSAPP_BUSINESS_ACCOUNT_ID`, `PAGE_ID` (for Messenger inboxes or WhatsApp no-click fallback) |
+| `bridge/.env` | `META_ACCESS_TOKEN`, `CHATWOOT_WEBHOOK_SECRET`, `CHATWOOT_BOT_TOKEN`, `CHATWOOT_ADMIN_TOKEN`, `REPORT_PASSWORD` (12+ chars), `WHATSAPP_BUSINESS_ACCOUNT_ID` (required for WhatsApp events), `PAGE_ID` (fallback only: the Messenger page_id is read from the inbox; also sent on the WhatsApp path without a click id) |
 | `bridge/datasets.json` | your Meta dataset (pixel) id |
 
 The Chatwoot tokens come from `setup/create_followup_bot_print_token.rb`,
