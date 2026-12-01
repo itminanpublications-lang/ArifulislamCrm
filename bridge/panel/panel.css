@@ -1,18 +1,306 @@
-/* Placeholder styles. Served from this origin only (CSP default-src 'self'). */
+/* Lead Panel styles. Served from this origin only (CSP default-src 'self'), so
+   there are no inline styles anywhere; colours that come from data (stage and
+   label colours) are set from panel.js as CSS variables --c and --t.
+
+   Built for a narrow column (about 320px) so it can move into the right
+   sidebar later. */
+
+:root {
+  --bg: #f4f6f9;
+  --card: #ffffff;
+  --text: #1f2d3d;
+  --muted: #5b6b7b;
+  --line: #d9dfe7;
+  --primary: #2457c5;
+  --warn-bg: #fff4e0;
+  --warn-line: #e0a53a;
+  --ok: #1a7f43;
+  --error: #c0262d;
+  --radius: 8px;
+}
+
+[data-theme="dark"] {
+  --bg: #15191f;
+  --card: #1e242c;
+  --text: #e6ebf1;
+  --muted: #9aa8b6;
+  --line: #36404c;
+  --primary: #6f9bff;
+  --warn-bg: #3a2f17;
+  --warn-line: #b88a2c;
+  --ok: #4cc28a;
+  --error: #ff7b82;
+}
+
+* {
+  box-sizing: border-box;
+}
+
+html {
+  -webkit-text-size-adjust: 100%;
+}
+
 body {
   margin: 0;
-  padding: 16px;
-  font: 14px/1.5 system-ui, sans-serif;
-  color: #1f2d3d;
-  background: #ffffff;
+  background: var(--bg);
+  color: var(--text);
+  font: 13px/1.5 system-ui, "Noto Sans Bengali", "Nirmala UI", "Kalpurush", sans-serif;
+}
+
+.app {
+  max-width: 360px;
+  padding: 10px;
+}
+
+.top {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  margin-bottom: 8px;
 }
 
 h1 {
-  margin: 0 0 8px;
-  font-size: 16px;
+  margin: 0;
+  font-size: 15px;
 }
 
-p {
+h2 {
+  margin: 0 0 8px;
+  font-size: 13px;
+  color: var(--muted);
+  font-weight: 600;
+}
+
+.contact-name {
+  margin: 0 0 8px;
+  font-weight: 600;
+  overflow-wrap: anywhere;
+}
+
+.card {
+  background: var(--card);
+  border: 1px solid var(--line);
+  border-radius: var(--radius);
+  padding: 10px;
+  margin-bottom: 10px;
+}
+
+.notice {
+  margin: 0 0 10px;
+  padding: 8px 10px;
+  border: 1px dashed var(--line);
+  border-radius: var(--radius);
+  color: var(--muted);
+}
+
+.hint {
+  margin: 8px 0 0;
+  color: var(--muted);
+  font-size: 12px;
+  overflow-wrap: anywhere;
+}
+
+.hint:empty {
+  display: none;
+}
+
+.row {
+  display: flex;
+  gap: 8px;
+  align-items: center;
+}
+
+.row > input {
+  flex: 1;
+  min-width: 0;
+}
+
+/* --- fields --- */
+
+.field-label {
+  display: block;
+  margin: 8px 0 4px;
+  color: var(--muted);
+  font-size: 12px;
+}
+
+input[type="text"],
+input[type="date"],
+textarea {
+  width: 100%;
+  min-height: 34px;
+  padding: 6px 8px;
+  border: 1px solid var(--line);
+  border-radius: 6px;
+  background: var(--card);
+  color: var(--text);
+  font: inherit;
+}
+
+textarea {
+  resize: vertical;
+  margin-bottom: 8px;
+}
+
+input[type="date"] {
+  margin-bottom: 4px;
+}
+
+input:focus-visible,
+textarea:focus-visible,
+button:focus-visible,
+a:focus-visible {
+  outline: 2px solid var(--primary);
+  outline-offset: 1px;
+}
+
+/* --- buttons --- */
+
+button {
+  font: inherit;
+  cursor: pointer;
+}
+
+button:disabled {
+  opacity: 0.55;
+  cursor: not-allowed;
+}
+
+.btn,
+.refresh,
+.link-btn {
+  min-height: 34px;
+  padding: 6px 12px;
+  border: 1px solid var(--line);
+  border-radius: 6px;
+  background: var(--card);
+  color: var(--text);
+}
+
+.refresh {
+  min-height: 28px;
+  padding: 2px 10px;
+  font-size: 12px;
+}
+
+.btn.primary {
+  border-color: var(--primary);
+  background: var(--primary);
+  color: #ffffff;
+}
+
+[data-theme="dark"] .btn.primary {
+  color: #10151c;
+}
+
+.btn.warn {
+  border-color: var(--warn-line);
+  background: var(--warn-bg);
+  color: var(--text);
+}
+
+/* --- stage buttons: one colour each (--c), the chosen one is filled --- */
+
+.stages {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 8px;
+}
+
+.stage-btn {
+  min-height: 38px;
+  padding: 6px 8px;
+  border: 2px solid var(--c);
+  border-radius: 6px;
+  background: color-mix(in srgb, var(--c) 10%, var(--card));
+  color: var(--c);
+  font-weight: 600;
+}
+
+[data-theme="dark"] .stage-btn {
+  color: color-mix(in srgb, var(--c) 45%, #ffffff);
+}
+
+.stage-btn.on {
+  background: var(--c);
+  color: #ffffff;
+}
+
+/* --- label chips: Chatwoot's own colour per label (--c), text colour in --t --- */
+
+.chips {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+.chip {
+  min-height: 30px;
+  padding: 3px 10px;
+  border: 2px solid var(--c);
+  border-radius: 999px;
+  background: transparent;
+  color: var(--text);
+}
+
+.chip.on {
+  background: var(--c);
+  color: var(--t);
+}
+
+/* --- warning before Converted without a value --- */
+
+.confirm {
+  margin-top: 10px;
+  padding: 10px;
+  border: 1px solid var(--warn-line);
+  border-radius: var(--radius);
+  background: var(--warn-bg);
+}
+
+.confirm p {
+  margin: 0 0 8px;
+}
+
+.confirm .row {
+  flex-wrap: wrap;
+}
+
+/* --- contact links --- */
+
+.links {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.link-btn {
+  display: block;
+  text-align: center;
+  text-decoration: none;
+}
+
+/* --- status line --- */
+
+.status {
+  min-height: 20px;
   margin: 0;
-  color: #5b6b7b;
+  padding: 0 2px;
+}
+
+.status.ok {
+  color: var(--ok);
+}
+
+.status.error {
+  color: var(--error);
+}
+
+.busy {
+  cursor: progress;
+}
+
+[hidden] {
+  display: none !important;
 }

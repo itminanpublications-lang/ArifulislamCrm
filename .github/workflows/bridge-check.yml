@@ -1,8 +1,10 @@
 name: Bridge check
 
-# Syntax-checks every bridge file and runs the offline tests (stage events, the
-# /panel/ route, start-up safety, dataset settings, and a real boot of
-# server.js with no configuration). Needs no secrets: nothing reaches Meta or
+# Syntax-checks every bridge file (including the Lead Panel scripts in
+# bridge/panel/) and runs all offline tests in bridge/test/: stage events, the
+# /panel/ route, the Lead Panel (pure logic, page rules, and the real panel.js
+# run against a fake page), start-up safety, dataset settings, and a real boot
+# of server.js with no configuration. Needs no secrets: nothing reaches Meta or
 # Chatwoot.
 #
 # The "Build bridge image" workflow starts after this one succeeds.
@@ -50,5 +52,5 @@ jobs:
           done
           exit "$status"
 
-      - name: Tests (offline)
+      - name: Tests (offline), including the Lead Panel
         run: node --test --test-reporter=spec test/*.test.js

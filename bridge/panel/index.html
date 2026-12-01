@@ -1,5 +1,5 @@
 <!doctype html>
-<html lang="en">
+<html lang="bn">
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
@@ -7,9 +7,69 @@
   <link rel="stylesheet" href="panel.css">
 </head>
 <body>
-  <main>
-    <h1>Lead panel</h1>
-    <p>This is a placeholder. The lead stage, order value, labels and follow-up date controls arrive in the next release.</p>
+  <main id="app" class="app">
+    <header class="top">
+      <h1>লিড প্যানেল</h1>
+      <button id="refresh" type="button" class="refresh" title="রিফ্রেশ">রিফ্রেশ</button>
+    </header>
+
+    <p id="notice" class="notice" role="status">কনভারসেশনের তথ্য আনা হচ্ছে…</p>
+
+    <div id="main" hidden>
+      <p id="contact-name" class="contact-name"></p>
+
+      <section class="card" aria-labelledby="h-stage">
+        <h2 id="h-stage">Meta লিড স্টেজ</h2>
+        <div id="stages" class="stages"></div>
+        <p id="stage-hint" class="hint"></p>
+        <div id="confirm" class="confirm" role="alert" hidden>
+          <p id="confirm-text"></p>
+          <div class="row">
+            <button id="confirm-fix" type="button" class="btn">আগে ভ্যালু দিন</button>
+            <button id="confirm-go" type="button" class="btn warn">তবুও Converted করুন</button>
+          </div>
+        </div>
+      </section>
+
+      <section class="card" aria-labelledby="h-order">
+        <h2 id="h-order">অর্ডার ভ্যালু (টাকা, BDT)</h2>
+        <div class="row">
+          <input id="order" type="text" inputmode="decimal" autocomplete="off" placeholder="যেমন 1500" aria-labelledby="h-order">
+          <button id="order-save" type="button" class="btn primary">সেভ</button>
+        </div>
+        <p id="order-hint" class="hint"></p>
+      </section>
+
+      <section class="card" aria-labelledby="h-labels">
+        <h2 id="h-labels">লেবেল</h2>
+        <div id="labels" class="chips"></div>
+        <p id="labels-hint" class="hint"></p>
+      </section>
+
+      <section class="card" aria-labelledby="h-follow">
+        <h2 id="h-follow">ফলো-আপ</h2>
+        <label for="follow-date" class="field-label">তারিখ</label>
+        <input id="follow-date" type="date">
+        <label for="follow-note" class="field-label">নোট</label>
+        <textarea id="follow-note" rows="2" maxlength="500" placeholder="কী করতে হবে (ঐচ্ছিক)"></textarea>
+        <div class="row">
+          <button id="follow-save" type="button" class="btn primary">সেভ</button>
+          <button id="follow-clear" type="button" class="btn">মুছুন</button>
+        </div>
+        <p id="follow-hint" class="hint"></p>
+      </section>
+
+      <section class="card" aria-labelledby="h-contact">
+        <h2 id="h-contact">যোগাযোগ</h2>
+        <div id="contact-links" class="links"></div>
+        <p id="contact-hint" class="hint"></p>
+      </section>
+    </div>
+
+    <p id="status" class="status" role="status" aria-live="polite"></p>
   </main>
+
+  <script src="logic.js"></script>
+  <script src="panel.js"></script>
 </body>
 </html>
