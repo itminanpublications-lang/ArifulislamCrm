@@ -1,6 +1,6 @@
 # Optional: Meta Conversions API bridge for Chatwoot (local testing).
 #
-#   chatwoot rails  --(webhook, conversation_updated)-->  bridge  --> Meta CAPI
+#   chatwoot rails  --(webhook, conversation_updated + message_created)-->  bridge  --> Meta CAPI
 #
 # The bridge joins Chatwoot's own network as "bridge". The webhook port 3000 is
 # NOT published, so only Chatwoot can reach it. The sales report listens on a

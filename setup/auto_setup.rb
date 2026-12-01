@@ -332,7 +332,9 @@ end
 
 def setup_webhook
   url = 'http://bridge:3000/webhook'
-  wanted = ['conversation_updated']
+  # The bridge needs BOTH: conversation_updated (lead stage, sales ledger) and
+  # message_created (lead source from Click-to-WhatsApp ads).
+  wanted = %w[conversation_updated message_created]
 
   # Find-or-reuse: Chatwoot validates url uniqueness per account, so creating
   # this a second time would raise. Reuse the existing row.
@@ -347,9 +349,8 @@ def setup_webhook
     log '    webhook already existed, reusing it'
   end
 
-  # Add what is missing, never remove what is there. The bridge also uses
-  # message_created (lead source from ads); if someone subscribed the webhook
-  # to it, running this again must not take it away.
+  # ADD-ONLY: add the events that are missing, never remove one that is there
+  # (someone may have subscribed this webhook to another event on purpose).
   current = Array(webhook.subscriptions)
   missing = wanted - current
   unless missing.empty?

@@ -225,6 +225,58 @@ class AutoSetupTest < Minitest::Test
 
   # --- the webhook ----------------------------------------------------------------
 
+  BOTH_EVENTS = %w[conversation_updated message_created].freeze
+
+  def webhook_events
+    db['Webhook'].first['subscriptions']
+  end
+
+  def test_a_new_webhook_subscribes_to_both_events
+    output, code = run_setup
+    assert_equal 0, code, output
+    assert_equal 1, db['Webhook'].length
+    assert_equal BOTH_EVENTS, webhook_events.sort
+  end
+
+  # The live server: its webhook was made by version 1, with only
+  # conversation_updated. The re-run adds message_created, without printing the
+  # secret again and without making a second webhook.
+  def test_the_live_webhook_with_one_event_gets_the_other_added
+    first_output, = run_setup
+    secret = secrets_in(first_output)[:secret]
+    FileUtils.rm_f(flag_v2)
+    edit_db { |data| data['Webhook'].each { |row| row['subscriptions'] = ['conversation_updated'] } }
+
+    output, code = run_setup
+    assert_equal 0, code, output
+    assert_equal BOTH_EVENTS, webhook_events.sort
+    assert_equal 1, db['Webhook'].length
+    assert_match(/webhook subscriptions: added \["message_created"\]/, output)
+    refute_match(ANY_MARKER, output)
+    refute_includes output, secret
+  end
+
+  def test_an_event_someone_else_added_is_kept_and_both_are_still_added
+    run_setup
+    FileUtils.rm_f(flag_v2)
+    edit_db { |data| data['Webhook'].each { |row| row['subscriptions'] = ['contact_created'] } }
+
+    output, code = run_setup
+    assert_equal 0, code, output
+    assert_equal %w[contact_created conversation_updated message_created], webhook_events.sort
+  end
+
+  def test_nothing_is_written_to_the_webhook_when_both_events_are_already_there
+    run_setup
+    FileUtils.rm_f(flag_v2)
+    edit_db { |data| data['Webhook'].each { |row| row['subscriptions'] = %w[message_created conversation_updated] } }
+
+    output, code = run_setup
+    assert_equal 0, code, output
+    assert_equal %w[message_created conversation_updated], webhook_events, 'an unchanged webhook was rewritten'
+    refute_match(/webhook subscriptions: added/, output)
+  end
+
   def test_a_re_run_never_removes_a_webhook_event
     run_setup
     FileUtils.rm_f(flag_v2)

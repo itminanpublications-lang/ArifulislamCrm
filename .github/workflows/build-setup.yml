@@ -43,7 +43,10 @@ jobs:
         run: ruby --version
 
       - name: Syntax check
-        run: ruby -c setup/auto_setup.rb
+        run: |
+          for file in setup/auto_setup.rb setup/create_webhook_print_secret.rb setup/rotate_webhook_print_secret.rb; do
+            ruby -c "$file"
+          done
 
       - name: Behaviour tests (fake Rails, no database)
         run: ruby setup/test/auto_setup_test.rb

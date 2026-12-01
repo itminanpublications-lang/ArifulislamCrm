@@ -11,7 +11,8 @@ removed = []
 account.webhooks.where(id: 1).each { |w| removed << w.id; w.destroy! }
 account.webhooks.where(url: url).each { |w| removed << w.id; w.destroy! }
 
-webhook = account.webhooks.create!(url: url, subscriptions: ['conversation_updated'],
+# Both events the bridge needs: conversation_updated and message_created.
+webhook = account.webhooks.create!(url: url, subscriptions: %w[conversation_updated message_created],
                                    webhook_type: :account_type)
 
 print "<<<REMOVED:#{removed.uniq.join(',')}>>>"

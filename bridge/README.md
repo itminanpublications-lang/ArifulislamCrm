@@ -4,7 +4,7 @@ Turns Chatwoot conversation **label** changes into Meta Conversions API
 events. Local test setup; no public port.
 
 ```
-chatwoot rails --(account webhook: conversation_updated)--> bridge --> graph.facebook.com
+chatwoot rails --(account webhook: conversation_updated + message_created)--> bridge --> graph.facebook.com
 ```
 
 ## Label mapping
@@ -214,8 +214,9 @@ to the allowlist later lets it fire.
 # Lead source tracking
 
 `referral.js` captures Meta Click-to-WhatsApp referral data from
-`message_created` webhooks. Webhook id 2 is subscribed to both
-`conversation_updated` and `message_created`; `message_created` is routed
+`message_created` webhooks. The account webhook is subscribed to both
+`conversation_updated` and `message_created` (`setup/auto_setup.rb` makes sure
+of it and only ever adds events, never removes one); `message_created` is routed
 straight to this module and never reaches the CAPI label logic.
 
 ## What is stored where
