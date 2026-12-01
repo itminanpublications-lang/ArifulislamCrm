@@ -236,6 +236,7 @@ module.exports = {
   sha256Hex,
   normalizeEmail,
   normalizePhone,
+  clampEventTime,
   buildUserData,
   mapLabel,
   buildEvent,

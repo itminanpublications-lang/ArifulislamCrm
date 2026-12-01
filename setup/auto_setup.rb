@@ -108,8 +108,8 @@ def setup_labels_and_attributes
     ['kotha-hoyeche',  'Talked to the customer',                   '#6B7280'],
     ['group-add-baki', 'Still needs adding to the group',          '#F59E0B'],
     ['final-hoyni',    'Not finalised yet',                        '#F97316'],
-    ['order',          'Order placed - sends Lead to Meta',        '#3B82F6'],
-    ['confirmed',      'Order confirmed - sends Purchase to Meta', '#22C55E'],
+    ['order',          'Order placed',                             '#3B82F6'],
+    ['confirmed',      'Order confirmed',                          '#22C55E'],
     ['cancelled',      'Cancelled',                                '#EF4444']
   ]
 
@@ -221,6 +221,17 @@ def setup_lead_source_attributes
                        'Meta Click-to-WhatsApp click id. Never hash it; Meta matches on the raw value.'],
                       ['Ad URL', 'fb_ad_source_url', 'text', [],
                        "Meta's referral.source_url: a link to the ad or post."]
+                    ], :conversation_attribute)
+end
+
+# --- e-bis) Meta lead stage -----------------------------------------------
+
+def setup_meta_lead_stage
+  meta_stages = ['Intake', 'Qualified', 'Not qualified', 'Converted', 'Lost']
+
+  upsert_attributes([
+                      ['Meta Lead Stage', 'meta_lead_stage', 'list', meta_stages,
+                       'Drives Meta Conversions API events. Intake->LeadSubmitted, Qualified->QualifiedLead, Converted->Purchase, Lost/Not qualified->no event.']
                     ], :conversation_attribute)
 end
 
@@ -347,6 +358,7 @@ step('a) labels and contact attributes') { setup_labels_and_attributes }
 step('b) branding') { setup_branding }
 step('c) follow-up attributes') { setup_followup_attributes }
 step('d) lead source attributes') { setup_lead_source_attributes }
+step('e-bis) meta lead stage') { setup_meta_lead_stage }
 step('e) automation user') { setup_automation_user }
 step('f) follow-up bot') { setup_followup_bot }
 step('g) account webhook') { setup_webhook }

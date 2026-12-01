@@ -130,6 +130,11 @@ function listRows() {
 // When both labels are present, cancelled wins. Chatwoot does not record the
 // order in which labels were added, so there is nothing to infer intent from.
 
+function stageFromAttributes(payload) {
+  const attrs = payload.custom_attributes || {};
+  return attrs.meta_lead_stage ? String(attrs.meta_lead_stage).trim().toLowerCase() : null;
+}
+
 function handleConversationUpdated(payload, log) {
   if (!ENABLED) return 'disabled';
 
@@ -137,8 +142,16 @@ function handleConversationUpdated(payload, log) {
   const hasConfirmed = labels.includes(CONFIRMED_LABEL);
   const hasCancelled = labels.includes(CANCELLED_LABEL);
 
-  // Any other label, "follow-up-due" included, leaves the ledger untouched.
-  if (!hasConfirmed && !hasCancelled) return 'no_sale_labels';
+  // Also recognise meta_lead_stage as a trigger:
+  //   Converted -> confirmed, Lost -> cancelled
+  const metaStage = stageFromAttributes(payload);
+  const stageConfirmed = metaStage === 'converted';
+  const stageCancelled = metaStage === 'lost';
+
+  const effectiveConfirmed = hasConfirmed || stageConfirmed;
+  const effectiveCancelled = hasCancelled || stageCancelled;
+
+  if (!effectiveConfirmed && !effectiveCancelled) return 'no_sale_labels';
 
   const conversationId = payload.id;
   const accountId = payload.account?.id ?? payload.account_id ?? 0;
@@ -148,11 +161,11 @@ function handleConversationUpdated(payload, log) {
 
   open();
   const existing = getRow(conversationId);
-  const desiredStatus = hasCancelled ? 'cancelled' : 'confirmed';
+  const desiredStatus = effectiveCancelled ? 'cancelled' : 'confirmed';
   const now = new Date().toISOString();
 
   if (!existing) {
-    if (!hasConfirmed) {
+    if (!effectiveConfirmed) {
       // Decision: a cancelled label on a conversation that was never
       // confirmed is ignored, but it is logged so it is not invisible.
       log('info', {

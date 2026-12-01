@@ -1,14 +1,11 @@
 'use strict';
 
-// Receives Chatwoot account webhooks (conversation_updated only) and turns
-// newly added conversation labels into Meta Conversions API events.
+// Receives Chatwoot account webhooks and routes them:
+//   conversation_updated -> ledger (labels) + stage (meta_lead_stage -> Meta CAPI)
+//   message_created      -> referral capture (Click-to-WhatsApp ads)
 //
-// Why it reads `labels` rather than `changed_attributes`: Chatwoot sends the
-// conversation's full label array on every conversation_updated event, and the
-// exact shape of a label change inside changed_attributes is not documented.
-// Comparing the full array against the "already sent" store is both simpler
-// and safe against the repeated events Chatwoot sends for status or assignee
-// changes.
+// Labels no longer send Meta events. The meta_lead_stage conversation custom
+// attribute drives Meta Conversions API for Business Messaging instead.
 
 const http = require('node:http');
 const crypto = require('node:crypto');
@@ -19,6 +16,7 @@ const followups = require('./followups');
 const referral = require('./referral');
 const ledger = require('./ledger');
 const report = require('./report');
+const stage = require('./stage');
 
 const PORT = Number(process.env.PORT || 3000);
 const SECRET = process.env.CHATWOOT_WEBHOOK_SECRET || '';
@@ -82,17 +80,12 @@ function verifySignature(rawBody, headers) {
 }
 
 async function handleConversationUpdated(payload, deliveryId) {
-  const accountId = payload.account?.id ?? payload.account_id ?? 0;
   const conversationId = payload.id;
-  const inboxId = payload.inbox_id;
   const labels = Array.isArray(payload.labels) ? payload.labels : [];
-  const contact = payload.meta?.sender || {};
-  const datasetId = capi.datasetFor(inboxId);
 
   // The sales ledger runs first and on its own terms: it reads the whole label
-  // array, ignores CAPI_EVENT_LABELS and the duplicate store, and is wrapped so
-  // that a ledger failure can never stop the Meta path (or the reverse). A sale
-  // is recorded whatever Meta does with it.
+  // array and the meta_lead_stage attribute, and is wrapped so that a ledger
+  // failure can never stop the stage handler (or the reverse).
   try {
     ledger.handleConversationUpdated(payload, log);
   } catch (err) {
@@ -105,143 +98,33 @@ async function handleConversationUpdated(payload, deliveryId) {
     });
   }
 
-  const unsent = labels.filter((label) => !store.isSent(store.key(accountId, conversationId, label)));
-
-  // Only labels on the CAPI_EVENT_LABELS allowlist become Meta events. Anything
-  // else - internal bookkeeping labels such as the reminder job's
-  // "follow-up-due" - is ignored here and never reaches Meta.
-  const pending = unsent.filter((label) => capi.isEventLabel(label));
-  const ignored = unsent.filter((label) => !capi.isEventLabel(label));
-
   log('info', {
     msg: 'conversation_updated',
     delivery_id: deliveryId || null,
-    account_id: accountId,
     conversation_id: conversationId,
-    inbox_id: inboxId,
+    inbox_id: payload.inbox_id,
     labels,
-    new_labels: pending,
-    ignored_labels: ignored,
-    dataset_id: datasetId,
     dry_run: DRY_RUN
   });
 
-  const outcomes = [];
-
-  // Not recorded as sent, so adding one of these to CAPI_EVENT_LABELS later
-  // lets it fire rather than being silently treated as already handled.
-  for (const label of ignored) {
-    log('info', {
-      msg: 'not sent',
+  // Labels no longer send Meta events. The meta_lead_stage conversation
+  // attribute drives Meta Conversions API for Business Messaging instead.
+  let stageOutcome;
+  try {
+    stageOutcome = await stage.handleStageChange(payload, deliveryId, log);
+  } catch (err) {
+    stage.stats.errors += 1;
+    stage.stats.last_error = err.message;
+    log('error', {
+      msg: 'stage handler failed',
       conversation_id: conversationId,
-      label,
-      reason: 'not in allowlist',
-      allowlist: capi.EVENT_LABELS,
-      marked_as_sent: false
+      error: err.message,
+      note: 'the ledger above is unaffected'
     });
-    outcomes.push({ label, action: 'not_sent', reason: 'not in allowlist' });
+    stageOutcome = 'error';
   }
 
-  for (const label of pending) {
-    const stateKey = store.key(accountId, conversationId, label);
-    const mapped = capi.mapLabel(label, contact);
-
-    // A Purchase with no usable order_value_bdt is not sent and not recorded,
-    // so removing and re-adding "confirmed" retries it once the value is set.
-    if (mapped.error) {
-      log('warn', {
-        msg: 'not sent',
-        conversation_id: conversationId,
-        label,
-        reason: mapped.error,
-        order_value_bdt: mapped.present,
-        marked_as_sent: false
-      });
-      outcomes.push({ label, action: 'not_sent', reason: mapped.error });
-      continue;
-    }
-
-    const { userData, warnings, hasIdentifier } = capi.buildUserData(contact);
-    if (!hasIdentifier) {
-      log('warn', {
-        msg: 'not sent',
-        conversation_id: conversationId,
-        label,
-        reason: 'contact has no usable phone or email to hash',
-        warnings,
-        marked_as_sent: false
-      });
-      outcomes.push({ label, action: 'not_sent', reason: 'no identifier' });
-      continue;
-    }
-
-    const event = capi.buildEvent({
-      eventName: mapped.eventName,
-      eventId: capi.eventId(accountId, conversationId, label),
-      // The moment this webhook arrived, which is within a second or two of
-      // the label actually being added. Chatwoot's payload.timestamp is the
-      // conversation's last-activity time and does not move when a label
-      // changes, so using it would date the event from conversation creation.
-      // capi.clampEventTime still guards Meta's 7-day limit.
-      eventTime: Math.floor(Date.now() / 1000),
-      userData,
-      custom: mapped.custom
-    });
-    const body = capi.buildBody(event);
-
-    if (DRY_RUN) {
-      // Nothing is recorded as sent, so turning DRY_RUN off sends for real.
-      log('info', {
-        msg: 'DRY RUN - payload not sent',
-        conversation_id: conversationId,
-        label,
-        event_name: event.event_name,
-        dataset_id: datasetId,
-        endpoint: `https://graph.facebook.com/${capi.API_VERSION}/${datasetId}/events`,
-        warnings,
-        marked_as_sent: false,
-        payload: body
-      });
-      outcomes.push({ label, action: 'dry_run', event_name: event.event_name });
-      continue;
-    }
-
-    const result = await capi.send(datasetId, body);
-    if (result.ok) {
-      store.markSent(stateKey, { event_name: event.event_name, event_id: event.event_id });
-      log('info', {
-        msg: 'sent',
-        conversation_id: conversationId,
-        label,
-        event_name: event.event_name,
-        event_id: event.event_id,
-        dataset_id: datasetId,
-        test_mode: capi.TEST_MODE,
-        status: result.status,
-        meta_response: result.response,
-        warnings,
-        marked_as_sent: true
-      });
-      outcomes.push({ label, action: 'sent', event_name: event.event_name });
-    } else {
-      log('error', {
-        msg: 'send failed',
-        conversation_id: conversationId,
-        label,
-        event_name: event.event_name,
-        event_id: event.event_id,
-        dataset_id: datasetId,
-        status: result.status,
-        error: result.error || null,
-        meta_response: result.response || null,
-        warnings,
-        marked_as_sent: false
-      });
-      outcomes.push({ label, action: 'failed', event_name: event.event_name });
-    }
-  }
-
-  return outcomes;
+  return { stage: stageOutcome };
 }
 
 const server = http.createServer(async (req, res) => {
@@ -259,7 +142,7 @@ const server = http.createServer(async (req, res) => {
       token_present: capi.hasToken,
       secret_present: Boolean(SECRET),
       sent_records: store.count(),
-      event_labels: capi.EVENT_LABELS,
+      stage: stage.stats,
       followups: followups.stats,
       referrals: referral.stats,
       ledger: ledger.stats,
@@ -347,7 +230,6 @@ server.listen(PORT, '0.0.0.0', () => {
     dry_run: DRY_RUN,
     test_mode: capi.TEST_MODE,
     api_version: capi.API_VERSION,
-    lead_event_source: capi.LEAD_EVENT_SOURCE,
     purchase_currency: capi.CURRENCY,
     token_present: capi.hasToken,
     test_event_code_present: capi.hasTestEventCode,
@@ -358,17 +240,10 @@ server.listen(PORT, '0.0.0.0', () => {
     datasets_error: capi.datasetsError,
     state_file: store.FILE,
     sent_records_loaded: loaded,
-    event_labels: capi.EVENT_LABELS
+    stage_enabled: stage.ENABLED,
+    page_id_present: Boolean(stage.PAGE_ID),
+    waba_id_present: Boolean(stage.WHATSAPP_BUSINESS_ACCOUNT_ID)
   });
-
-  // Fails closed on purpose: an empty allowlist sends nothing at all, so say
-  // so rather than letting it look like a working configuration.
-  if (capi.EVENT_LABELS.length === 0) {
-    log('error', {
-      msg: 'CAPI_EVENT_LABELS is empty - no label will send any Meta event',
-      fix: 'set CAPI_EVENT_LABELS in bridge/.env to a comma-separated label list'
-    });
-  }
 
   // Follow-up reminders run on their own timer, independently of the webhook
   // path above. Started after listen so /healthz answers straight away.

@@ -3,7 +3,7 @@
 Self-hosted [Chatwoot](https://github.com/chatwoot/chatwoot) 4.20.2 with four
 add-on services that turn it into a sales CRM for a WhatsApp-first shop:
 
-- conversation labels drive **Meta Conversions API** events (Lead, Purchase)
+- the **Meta Lead Stage** conversation attribute drives **Meta Conversions API for Business Messaging** events (LeadSubmitted, QualifiedLead, Purchase)
 - **follow-up reminders** so no lead is forgotten
 - **lead source tracking** from Click-to-WhatsApp ads
 - a **sales ledger** with a per-agent report
@@ -21,7 +21,7 @@ apart from two lines (host port and the Postgres password reference).
 
 | Folder | What it is |
 | --- | --- |
-| `bridge/` | A small Node service (no npm dependencies). Receives Chatwoot webhooks and runs three jobs: Meta CAPI events from labels, follow-up reminders on a timer, and the sales ledger plus its report. See [bridge/README.md](bridge/README.md) for the detail. |
+| `bridge/` | A small Node service (no npm dependencies). Receives Chatwoot webhooks and runs: Meta CAPI for Business Messaging events from the `meta_lead_stage` conversation attribute, follow-up reminders on a timer, lead source capture from Click-to-WhatsApp ads, and the sales ledger plus its report. Labels are for internal use only and do not send Meta events. See [bridge/README.md](bridge/README.md) for the detail. |
 | `setup/` | Idempotent provisioning and test scripts, run through `rails runner`. These create labels, custom attributes, the agent bot and the automation user, and exercise each feature. Safe to re-run. |
 | `tunnel/` | nginx config for a Cloudflare quick tunnel that exposes **only** `/webhooks/whatsapp/` to the internet. |
 
@@ -55,7 +55,7 @@ Copy-Item bridge\datasets.example.json bridge\datasets.json
 | File | What you must set |
 | --- | --- |
 | `.env` | `SECRET_KEY_BASE`, `POSTGRES_PASSWORD`, `REDIS_PASSWORD` (long random strings) |
-| `bridge/.env` | `META_ACCESS_TOKEN`, `CHATWOOT_WEBHOOK_SECRET`, `CHATWOOT_BOT_TOKEN`, `CHATWOOT_ADMIN_TOKEN`, `REPORT_PASSWORD` (12+ chars) |
+| `bridge/.env` | `META_ACCESS_TOKEN`, `CHATWOOT_WEBHOOK_SECRET`, `CHATWOOT_BOT_TOKEN`, `CHATWOOT_ADMIN_TOKEN`, `REPORT_PASSWORD` (12+ chars), `WHATSAPP_BUSINESS_ACCOUNT_ID`, `PAGE_ID` (for Messenger inboxes or WhatsApp no-click fallback) |
 | `bridge/datasets.json` | your Meta dataset (pixel) id |
 
 The Chatwoot tokens come from `setup/create_followup_bot_print_token.rb`,

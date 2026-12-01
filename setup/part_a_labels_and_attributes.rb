@@ -14,8 +14,8 @@ labels = [
   ['kotha-hoyeche',  'Talked to the customer',                   '#6B7280'],
   ['group-add-baki', 'Still needs adding to the group',          '#F59E0B'],
   ['final-hoyni',    'Not finalised yet',                        '#F97316'],
-  ['order',          'Order placed - sends Lead to Meta',        '#3B82F6'],
-  ['confirmed',      'Order confirmed - sends Purchase to Meta', '#22C55E'],
+  ['order',          'Order placed',                             '#3B82F6'],
+  ['confirmed',      'Order confirmed',                          '#22C55E'],
   ['cancelled',      'Cancelled',                                '#EF4444']
 ]
 

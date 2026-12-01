@@ -171,6 +171,11 @@ async function getContact(contactId) {
   return (out && out.payload) || null;
 }
 
+async function getContactInboxes(contactId) {
+  const out = await request('GET', `${acc()}/contacts/${contactId}/contact_inboxes`, { token: ADMIN_TOKEN });
+  return (out && out.payload) || [];
+}
+
 // Unlike the conversation endpoint above, this one merges server side:
 // ContactsController#contact_custom_attributes does
 // @contact.custom_attributes.merge(...), so other attributes survive.
@@ -197,5 +202,6 @@ module.exports = {
   setConversationCustomAttributes,
   postPrivateNote,
   getContact,
+  getContactInboxes,
   updateContactCustomAttributes
 };
