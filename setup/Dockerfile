@@ -7,10 +7,13 @@
 # same environment as the app (SECRET_KEY_BASE, POSTGRES_* or DATABASE_URL,
 # REDIS_URL), because Rails will not boot in production without them.
 #
-# Mount or map a persistent /app/storage if you can: the script writes
-# .setup_done there so it does not repeat itself, and .setup_credentials with
-# the three tokens it creates. Without persistence it simply runs again, which
-# is harmless - every step is idempotent.
+# Mount or map a persistent /app/storage if you can: the script writes a
+# versioned flag there (.setup_done_v2) so it does not repeat itself, and
+# .setup_credentials with the credentials it creates. An older flag
+# (.setup_done) is ignored on purpose: a server set up by an older version of
+# the script runs the new steps once. Without persistence it simply runs again,
+# which is harmless - every step is idempotent, and a credential that already
+# exists is not printed again.
 FROM chatwoot/chatwoot:v4.20.2-ce
 
 COPY auto_setup.rb /app/setup/auto_setup.rb

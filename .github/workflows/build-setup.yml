@@ -3,12 +3,17 @@ name: Build setup image
 # Publishes the one-shot provisioning image to GitHub Container Registry, so a
 # host that can only pull pre-built images (no build context, no file mounts)
 # can run the setup script.
+#
+# The image is built only after the setup script has been checked: its Ruby
+# syntax, and its behaviour against a fake Rails (setup/test/). A server pulls
+# :latest on every deploy, so a broken script must never reach it.
 on:
   push:
     branches: [main]
     paths:
       - setup/auto_setup.rb
       - setup/Dockerfile
+      - setup/test/**
       - .github/workflows/build-setup.yml
   workflow_dispatch:
 
@@ -18,7 +23,33 @@ env:
   IMAGE_NAME: itminanpublications-lang/arifulislamcrm-setup
 
 jobs:
+  check:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: read
+
+    steps:
+      - name: Check out
+        uses: actions/checkout@v4
+
+      # Same Ruby line as the Chatwoot image the script runs in (3.4).
+      - name: Set up Ruby
+        uses: ruby/setup-ruby@v1
+        with:
+          ruby-version: '3.4'
+
+      - name: Ruby version
+        run: ruby --version
+
+      - name: Syntax check
+        run: ruby -c setup/auto_setup.rb
+
+      - name: Behaviour tests (fake Rails, no database)
+        run: ruby setup/test/auto_setup_test.rb
+
   build:
+    needs: check
     runs-on: ubuntu-latest
     permissions:
       contents: read

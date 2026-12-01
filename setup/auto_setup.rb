@@ -7,20 +7,38 @@
 #   docker run --rm --env-file ... ghcr.io/itminanpublications-lang/arifulislamcrm-setup:latest
 #
 # Safe to run more than once. Every step is idempotent, which matters more than
-# the .setup_done flag: on a host that gives this container no persistent
-# volume the flag is lost on restart and the whole script re-runs.
+# the flag file: on a host that gives this container no persistent volume the
+# flag is lost on restart and the whole script re-runs.
 #
-# It prints the three credentials it creates between markers. Those lines go to
-# the container log, so treat that log as secret and rotate the tokens once you
-# have copied them. They are also written to /app/storage/.setup_credentials
-# with mode 600, which is easier to copy from than a log.
+# The "done" flag is VERSIONED (.setup_done_v<SETUP_VERSION>). A flag only says
+# "this version of the script finished", so a server that was set up by an
+# older version does not skip the steps added later. To make already-set-up
+# servers run a new step, add the step and raise SETUP_VERSION: the new flag
+# name does not exist there yet, so the script runs again. The unversioned
+# .setup_done written by version 1 is ignored on purpose.
+#
+#   version 1  labels, attributes, branding, automation user, bot, webhook
+#   version 2  adds the meta_lead_stage conversation attribute
+#
+# A credential is printed ONCE, between markers, at the moment it is created.
+# Those lines go to the container log, so treat that log as secret and rotate
+# the tokens once you have copied them. Each new credential is also saved to
+# /app/storage/.setup_credentials (mode 600) the moment it is created, which is
+# easier to copy from than a log. A credential that already existed is NOT
+# printed again and the file is left alone. If you lost one, the manual scripts
+# in this folder (create_*_print_token.rb, create_webhook_print_secret.rb) print
+# the existing value.
 
 require 'fileutils'
 require 'securerandom'
 require 'time'
 
-STORAGE_DIR = '/app/storage'.freeze
-FLAG_FILE = File.join(STORAGE_DIR, '.setup_done').freeze
+SETUP_VERSION = 2
+
+# SETUP_STORAGE_DIR exists only so the tests can use a temporary folder.
+STORAGE_DIR = ENV.fetch('SETUP_STORAGE_DIR', '/app/storage').freeze
+FLAG_FILE = File.join(STORAGE_DIR, ".setup_done_v#{SETUP_VERSION}").freeze
+LEGACY_FLAG_FILE = File.join(STORAGE_DIR, '.setup_done').freeze
 CREDENTIALS_FILE = File.join(STORAGE_DIR, '.setup_credentials').freeze
 
 DB_WAIT_SECONDS = 120
@@ -28,7 +46,8 @@ ACCOUNT_WAIT_SECONDS = 300
 BRAND = 'Ariful Islam CRM'.freeze
 
 @failures = []
-@credentials = {}
+@credentials = {} # created in THIS run (and printed once)
+@existing = []    # credentials that already existed (never printed again)
 @account = nil
 
 def log(message)
@@ -49,9 +68,15 @@ end
 # --- preconditions --------------------------------------------------------
 
 def already_done?
-  return false unless File.exist?(FLAG_FILE)
+  unless File.exist?(FLAG_FILE)
+    if File.exist?(LEGACY_FLAG_FILE)
+      log "Old flag #{LEGACY_FLAG_FILE} found. It was written by setup version 1, which did not"
+      log "  create everything version #{SETUP_VERSION} does, so it is ignored. Running setup version #{SETUP_VERSION}."
+    end
+    return false
+  end
 
-  log 'Setup already completed, skipping.'
+  log "Setup version #{SETUP_VERSION} already completed (#{FLAG_FILE}), skipping."
   true
 end
 
@@ -240,8 +265,9 @@ end
 def setup_automation_user
   email = 'automation@localhost.local'
   user = User.find_by(email: email)
+  created = user.nil?
 
-  if user.nil?
+  if created
     # Generated here, used once to satisfy the model's complexity rules, then
     # dropped. Only the bcrypt hash remains, so nobody can log in as this user;
     # the access token below is the only way it is ever used.
@@ -257,6 +283,9 @@ def setup_automation_user
     user.save!
     password = nil
     log '    user created'
+    # Straight away, before anything else in this step can fail: this is the
+    # only time the token is shown.
+    announce_new_credential('ADMINTOKEN', 'CHATWOOT_ADMIN_TOKEN', user.access_token&.token, 'the automation user')
   else
     log '    user already existed'
   end
@@ -265,12 +294,13 @@ def setup_automation_user
   account_user.role = :administrator
   account_user.save!
 
-  token = user.access_token&.token
-  raise 'the automation user has no access token' if token.blank?
+  raise 'the automation user has no access token' if user.access_token&.token.blank?
 
-  @credentials['CHATWOOT_ADMIN_TOKEN'] = token
   log "    user_id=#{user.id} role=#{account_user.role}"
-  log "<<<ADMINTOKEN:#{token}>>>"
+  return if created
+
+  @existing << 'CHATWOOT_ADMIN_TOKEN'
+  log '    automation user already existed, token not shown again'
 end
 
 # --- f) follow-up bot -----------------------------------------------------
@@ -288,9 +318,14 @@ def setup_followup_bot
   token = bot.access_token&.token
   raise 'the follow-up bot has no access token' if token.blank?
 
-  @credentials['CHATWOOT_BOT_TOKEN'] = token
+  # Straight away: this is the only time a new token is shown.
+  announce_new_credential('BOTTOKEN', 'CHATWOOT_BOT_TOKEN', token, 'the follow-up bot') if created
+
   log "    bot id=#{bot.id} #{created ? 'created' : 'already existed'} inboxes=#{bot.inboxes.count}"
-  log "<<<BOTTOKEN:#{token}>>>"
+  return if created
+
+  @existing << 'CHATWOOT_BOT_TOKEN'
+  log '    follow-up bot already existed, token not shown again'
 end
 
 # --- g) webhook -----------------------------------------------------------
@@ -300,40 +335,72 @@ def setup_webhook
   wanted = ['conversation_updated']
 
   # Find-or-reuse: Chatwoot validates url uniqueness per account, so creating
-  # this a second time would raise. Reuse the existing row and emit its secret.
+  # this a second time would raise. Reuse the existing row.
   webhook = @account.webhooks.find_by(url: url)
-  if webhook
-    log '    webhook already existed, reusing it'
-  else
+  created = webhook.nil?
+  if created
     webhook = @account.webhooks.create!(url: url, subscriptions: wanted, webhook_type: :account_type)
     log '    webhook created'
+    # Straight away: this is the only time the secret is shown.
+    announce_new_credential('SECRET', 'CHATWOOT_WEBHOOK_SECRET', webhook.secret, 'the webhook')
+  else
+    log '    webhook already existed, reusing it'
   end
-  webhook.update!(subscriptions: wanted) unless webhook.subscriptions == wanted
+
+  # Add what is missing, never remove what is there. The bridge also uses
+  # message_created (lead source from ads); if someone subscribed the webhook
+  # to it, running this again must not take it away.
+  current = Array(webhook.subscriptions)
+  missing = wanted - current
+  unless missing.empty?
+    webhook.update!(subscriptions: current | wanted)
+    log "    webhook subscriptions: added #{missing.inspect}"
+  end
 
   raise 'the webhook has no secret' if webhook.secret.blank?
 
-  @credentials['CHATWOOT_WEBHOOK_SECRET'] = webhook.secret
   log "    webhook id=#{webhook.id} events=#{webhook.subscriptions.inspect}"
   log "<<<WEBHOOK_ID:#{webhook.id}>>>"
-  log "<<<SECRET:#{webhook.secret}>>>"
+  return if created
+
+  @existing << 'CHATWOOT_WEBHOOK_SECRET'
+  log '    webhook already existed, secret not shown again'
 end
 
 # --- credentials file and flag -------------------------------------------
 
-def write_credentials_file
-  return if @credentials.empty?
+def read_credentials_file
+  return {} unless File.exist?(CREDENTIALS_FILE)
+
+  File.readlines(CREDENTIALS_FILE, chomp: true).each_with_object({}) do |line, found|
+    next if line.strip.empty? || line.start_with?('#')
+
+    key, value = line.split('=', 2)
+    found[key] = value if key && value
+  end
+rescue StandardError
+  {}
+end
+
+# Called at the moment a credential is CREATED, not at the end of the run. It
+# was printed only once, so a crash or a failing later step must not be able to
+# lose it. Credentials saved by an earlier run stay in the file: this adds or
+# replaces only the one given. Nothing is written when nothing was created.
+def remember_credential(key, value)
+  @credentials[key] = value
 
   FileUtils.mkdir_p(STORAGE_DIR)
-  body = +"# Written by setup/auto_setup.rb on #{Time.now.utc.iso8601}\n"
-  body << "# Copy these into bridge/.env, then delete this file.\n"
-  @credentials.each { |key, value| body << "#{key}=#{value}\n" }
+  all = read_credentials_file.merge(key => value)
+  body = +"# Written by setup/auto_setup.rb (setup version #{SETUP_VERSION}), updated #{Time.now.utc.iso8601}\n"
+  body << "# Copy these into the bridge settings, then delete this file.\n"
+  all.each { |name, secret| body << "#{name}=#{secret}\n" }
 
-  File.write(CREDENTIALS_FILE, body)
+  File.open(CREDENTIALS_FILE, 'w', 0o600) { |file| file.write(body) }
   File.chmod(0o600, CREDENTIALS_FILE)
-  log "Credentials written to #{CREDENTIALS_FILE} (mode 600)"
+  log "    #{key} saved to #{CREDENTIALS_FILE} (mode 600)"
 rescue StandardError => e
-  log "WARNING: could not write #{CREDENTIALS_FILE} (#{e.class}: #{e.message})"
-  log '         Copy them from the marker lines above instead.'
+  log "WARNING: could not save #{key} to #{CREDENTIALS_FILE} (#{e.class}: #{e.message})"
+  log '         Copy it from the marker line above instead.'
 end
 
 def write_flag_file
@@ -343,7 +410,33 @@ def write_flag_file
 rescue StandardError => e
   log "WARNING: could not write #{FLAG_FILE} (#{e.class}: #{e.message})"
   log '         Setup will run again on the next start. Every step is idempotent,'
-  log '         so that is harmless, but the credential markers will reappear.'
+  log '         and credentials that already exist are not printed again.'
+end
+
+# Prints a NEWLY created credential, once, between markers, and saves it. Called
+# straight after the record is created. Never called for one that already existed.
+def announce_new_credential(marker, key, value, what)
+  raise "#{what} has no #{key}" if value.blank?
+
+  log "<<<#{marker}:#{value}>>>"
+  remember_credential(key, value)
+end
+
+def list_or_none(items)
+  items.empty? ? 'none' : items.join(', ')
+end
+
+def print_credentials_notice
+  if @credentials.empty?
+    log 'No new credentials were created in this run, so there is nothing new to copy.'
+    log 'Credentials printed by an earlier run are unchanged and are not shown again.'
+  else
+    log "IMPORTANT: new credentials were created: #{@credentials.keys.join(', ')}."
+    log '           Copy them from the marker lines above (ADMINTOKEN / BOTTOKEN / SECRET)'
+    log "           into the bridge settings. They are also in #{CREDENTIALS_FILE} (mode 600);"
+    log '           delete that file once copied. These lines are in the container log too -'
+    log '           treat it as secret, and rotate the tokens if that log is shared.'
+  end
 end
 
 # --- main -----------------------------------------------------------------
@@ -371,22 +464,19 @@ log "contact attrs: #{CustomAttributeDefinition.where(account_id: @account.id,
                                                      attribute_model: :contact_attribute).order(:attribute_key).pluck(:attribute_key).join(', ')}"
 log "conv attrs   : #{CustomAttributeDefinition.where(account_id: @account.id,
                                                      attribute_model: :conversation_attribute).order(:attribute_key).pluck(:attribute_key).join(', ')}"
-log "credentials  : #{@credentials.keys.join(', ')}"
+log "new credentials      : #{list_or_none(@credentials.keys)}"
+log "already existed (not shown again): #{list_or_none(@existing)}"
 
 if @failures.empty?
-  write_credentials_file
   write_flag_file
   log ''
-  log 'All steps completed.'
-  log 'IMPORTANT: Copy ADMINTOKEN, BOTTOKEN, SECRET into bridge/.env'
-  log "           They are also in #{CREDENTIALS_FILE} (mode 600). Delete it once copied."
-  log '           These lines are in the container log too - treat it as secret,'
-  log '           and rotate the tokens if that log is shared.'
+  log "All steps completed (setup version #{SETUP_VERSION})."
+  print_credentials_notice
   exit 0
 else
   log ''
   log "#{@failures.length} step(s) FAILED: #{@failures.join(', ')}"
   log 'No flag file written, so this will run again on the next start.'
-  log 'IMPORTANT: Copy any ADMINTOKEN, BOTTOKEN, SECRET shown above into bridge/.env'
+  print_credentials_notice
   exit 1
 end
