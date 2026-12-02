@@ -1,0 +1,32 @@
+/* UI tweaks for the Chatwoot dashboard (see ui-tweaks.js). Loaded from
+   Chatwoot's DASHBOARD_SCRIPTS setting. These rules hide things before the
+   script runs, so there is no flash. No colours, fonts or layout are changed.
+   Links inside messages, rich text and conversation cards are never matched. */
+
+.ariful-hide {
+  display: none !important;
+}
+
+/* links to Chatwoot's own sites (docs, changelog, status, pricing) */
+a[href*="://www.chatwoot.com"]:not([data-message-id] *):not(.prose *):not(.conversation *),
+a[href*="://chatwoot.com"]:not([data-message-id] *):not(.prose *):not(.conversation *),
+a[href*="://chwt.app"]:not([data-message-id] *):not(.prose *):not(.conversation *),
+a[href*="://status.chatwoot.com"]:not([data-message-id] *):not(.prose *):not(.conversation *),
+a[href*="://trust.chatwoot.com"]:not([data-message-id] *):not(.prose *):not(.conversation *) {
+  display: none !important;
+}
+
+/* menu entries for pages that exist only in paid editions */
+a[href*="/settings/custom-roles"]:not([data-message-id] *):not(.prose *),
+a[href*="/settings/sla"]:not([data-message-id] *):not(.prose *),
+a[href*="/settings/audit-logs"]:not([data-message-id] *):not(.prose *),
+a[href*="/settings/billing"]:not([data-message-id] *):not(.prose *),
+a[href$="/captain"]:not([data-message-id] *):not(.prose *),
+a[href*="/captain/"]:not([data-message-id] *):not(.prose *),
+a[href*="/companies"]:not([data-message-id] *):not(.prose *),
+li:has(> a[href*="/settings/custom-roles"]),
+li:has(> a[href*="/settings/sla"]),
+li:has(> a[href*="/settings/audit-logs"]),
+li:has(> a[href*="/settings/billing"]) {
+  display: none !important;
+}
