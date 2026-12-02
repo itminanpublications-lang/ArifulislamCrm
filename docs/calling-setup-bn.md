@@ -64,8 +64,8 @@
 
 ## ৪. ব্রাউজার ও ড্যাশবোর্ড
 
-- ইনকামিং কল প্রতিটি পেজে ধরতে `DASHBOARD_SCRIPTS`-এ চার লাইন বসান
-  (`docs/dashboard-scripts-ui-tweaks.md` দেখুন): `ui-tweaks.css/js` এবং `call-widget.css/js`।
+- ইনকামিং কল প্রতিটি পেজে ধরতে `DASHBOARD_SCRIPTS`-এ আট লাইন বসান
+  (`docs/dashboard-scripts-ui-tweaks.md` দেখুন): `ui-tweaks.css/js`, `call-widget.css`, `logic.js`, `softphone.js`, `call-widget.js` (এবং সাইডবারের জন্য `sidebar.css/js`), ঠিক ওই ক্রমে।
 - মাইক্রোফোন শুধু **https** পেজে চলে। প্রথম কলে ব্রাউজার মাইক্রোফোনের অনুমতি চাইবে — "Allow" দিন।
 - ক্রেতার কল-অনুমতি (Lead Panel-এর "কল-অনুমতি চান" বাটন) ছাড়া আউটগোয়িং কল হবে না।
 

@@ -315,6 +315,18 @@
           body: { account_id: accountId, conversation_id: idOf('conversation id', a.conversationId) }
         };
 
+      // A new account label. The title is normalized the way Chatwoot wants it
+      // (see normalizeLabelTitle); an unusable title throws instead of being sent.
+      case 'createLabel': {
+        const title = normalizeLabelTitle(a.title);
+        if (!title) throw new Error('invalid label title');
+        return {
+          method: 'POST',
+          path: `${account}/labels`,
+          body: { title, description: '', color: safeColor(a.color, DEFAULT_LABEL_COLOR), show_on_sidebar: true }
+        };
+      }
+
       case 'accountLabels':
         return { method: 'GET', path: `${account}/labels` };
 
@@ -559,6 +571,96 @@
     return chips;
   }
 
+  // Chatwoot (app/models/label.rb, lib/regex_helper.rb) keeps label titles lower-case and allows only
+  // letters and digits, "-" and "_", at least 2 characters, starting with a letter or digit, no
+  // spaces. Spaces become "-"; anything else unusable is dropped. Too short or empty = refused (null).
+  const LABEL_TITLE_MAX = 40;
+  const LABEL_COLORS = Object.freeze(['#1f93ff', '#1a7f43', '#e5484d', '#f59e0b', '#9333ea', '#0891b2', '#db2777', '#4b5563']);
+
+  function normalizeLabelTitle(raw) {
+    const title = text(raw)
+      .toLowerCase()
+      .replace(/\s+/g, '-')
+      .replace(/[^\p{L}\p{N}_-]/gu, '')
+      .replace(/^[-_]+/, '')
+      .slice(0, LABEL_TITLE_MAX)
+      .replace(/[-_]+$/, '');
+    return title.length >= 2 ? title : null;
+  }
+
+  // What to do for "+ New label": create, or say why not.
+  //   empty | exists | invalid_color  nothing is sent
+  //   create                           title (normalized) and colour to create
+  function planNewLabel({ title, color, existing }) {
+    const normalized = normalizeLabelTitle(title);
+    if (!normalized) return { ok: false, reason: 'empty' };
+    const taken = (Array.isArray(existing) ? existing : []).some((label) => text(plainObject(label).title).toLowerCase() === normalized);
+    if (taken) return { ok: false, reason: 'exists', title: normalized };
+    const chosen = safeColor(color, '');
+    if (!chosen) return { ok: false, reason: 'invalid_color' };
+    return { ok: true, title: normalized, color: chosen };
+  }
+
+  // --- simple names, quick dates, profile (right-sidebar panel) --------------------
+
+  // Plain English names for the stages. The stored values (STAGES keys) never change.
+  const STAGE_NAMES = Object.freeze({
+    Intake: 'New Lead',
+    Qualified: 'Interested',
+    'Not qualified': 'Not Interested',
+    Converted: 'Order Confirmed',
+    Lost: 'Lost'
+  });
+
+  function stageName(key) {
+    const stage = findStage(key);
+    return stage ? STAGE_NAMES[stage.key] : text(key);
+  }
+
+  // /app/accounts/1/conversations/42 (also under /inbox/N/, /label/x/, /mentions/ ...) -> 42
+  function conversationIdFromPath(pathname) {
+    const match = /\/conversations\/([1-9]\d{0,14})(?:\/|$)/.exec(String(pathname || ''));
+    return match ? Number(match[1]) : null;
+  }
+
+  // yyyy-mm-dd plus whole days (calendar arithmetic, no time zone involved).
+  function addDaysIso(iso, days) {
+    if (!isIsoDate(iso)) return null;
+    const date = new Date(`${iso}T00:00:00Z`);
+    date.setUTCDate(date.getUTCDate() + Number(days));
+    return date.toISOString().slice(0, 10);
+  }
+
+  const QUICK_FOLLOW_UPS = Object.freeze({ today: 0, tomorrow: 1, in3days: 3 });
+
+  // The date for a quick button, counted from today in Dhaka. null for an unknown button.
+  function quickFollowUpDate(kind, now) {
+    if (!Object.prototype.hasOwnProperty.call(QUICK_FOLLOW_UPS, kind)) return null;
+    return addDaysIso(todayInDhaka(now), QUICK_FOLLOW_UPS[kind]);
+  }
+
+  // What the Profile tab shows, from the conversation the dashboard API returns
+  // (GET /conversations/:id). Empty string = not known.
+  function profileInfo(rawConversation) {
+    const conversation = plainObject(rawConversation);
+    const meta = plainObject(conversation.meta);
+    const sender = plainObject(meta.sender);
+    const contactAttrs = plainObject(sender.custom_attributes);
+    const extra = plainObject(sender.additional_attributes);
+    const phone = text(sender.phone_number);
+    const channel = text(conversation.channel) || text(meta.channel);
+    const place = [text(extra.city), text(extra.country)].filter(Boolean).join(', ');
+    return {
+      name: text(sender.name),
+      phone,
+      whatsapp: channel === 'Channel::Whatsapp' ? phone : '',
+      email: text(sender.email),
+      address: text(contactAttrs.address) || place,
+      leadSource: text(contactAttrs.lead_source),
+      adId: text(plainObject(conversation.custom_attributes).fb_ad_id)
+    };
+  }
+
   // --- contact links ------------------------------------------------------
 
   // tel: needs only a dialable number. wa.me needs the country code, so a
@@ -731,6 +833,15 @@
     safeColor,
     contrastText,
     labelChips,
+    LABEL_COLORS,
+    normalizeLabelTitle,
+    planNewLabel,
+    STAGE_NAMES,
+    stageName,
+    conversationIdFromPath,
+    addDaysIso,
+    quickFollowUpDate,
+    profileInfo,
     phoneLinks,
     findStage
   };

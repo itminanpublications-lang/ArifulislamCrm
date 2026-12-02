@@ -1,0 +1,349 @@
+/* Lead Panel inside Chatwoot's right sidebar. Loaded from the dashboard with
+   DASHBOARD_SCRIPTS (docs/dashboard-scripts-ui-tweaks.md). Every rule starts with
+   .ariful-sb so nothing outside our own panel changes. No inline styles: colours
+   from data are set by sidebar.js as the CSS variables --c and --t. */
+
+.ariful-sb {
+  --sb-bg: #f4f6f9;
+  --sb-card: #ffffff;
+  --sb-text: #1f2d3d;
+  --sb-muted: #5b6b7b;
+  --sb-line: #d9dfe7;
+  --sb-primary: #2457c5;
+  --sb-ok: #1a7f43;
+  --sb-error: #c0262d;
+  box-sizing: border-box;
+  width: 100%;
+  margin: 0 0 8px;
+  padding: 10px;
+  background: var(--sb-bg);
+  color: var(--sb-text);
+  border-bottom: 1px solid var(--sb-line);
+  font: 14px/1.45 system-ui, sans-serif;
+}
+
+html.dark .ariful-sb,
+body.dark .ariful-sb {
+  --sb-bg: #15191f;
+  --sb-card: #1e242c;
+  --sb-text: #e6ebf1;
+  --sb-muted: #9aa8b6;
+  --sb-line: #36404c;
+  --sb-primary: #6f9bff;
+  --sb-ok: #4cc28a;
+  --sb-error: #ff7b82;
+}
+
+.ariful-sb *,
+.ariful-sb *::before,
+.ariful-sb *::after {
+  box-sizing: border-box;
+}
+
+.ariful-sb-busy {
+  opacity: 0.75;
+}
+
+.ariful-sb-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  margin-bottom: 8px;
+}
+
+.ariful-sb-title {
+  margin: 0;
+  font-size: 15px;
+  font-weight: 700;
+}
+
+.ariful-sb-refresh {
+  min-height: 32px;
+  padding: 4px 10px;
+  border: 1px solid var(--sb-line);
+  border-radius: 6px;
+  background: var(--sb-card);
+  color: var(--sb-text);
+  font: inherit;
+  cursor: pointer;
+}
+
+/* --- mini menu --- */
+
+.ariful-sb-tabs {
+  display: grid;
+  grid-template-columns: repeat(4, 1fr);
+  gap: 4px;
+  margin-bottom: 8px;
+}
+
+.ariful-sb-tab {
+  min-height: 40px;
+  padding: 4px 2px;
+  border: 1px solid var(--sb-line);
+  border-radius: 8px;
+  background: var(--sb-card);
+  color: var(--sb-text);
+  font: inherit;
+  font-size: 13px;
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.ariful-sb-tab.on {
+  background: var(--sb-primary);
+  border-color: var(--sb-primary);
+  color: #ffffff;
+}
+
+/* --- cards, text --- */
+
+.ariful-sb-card {
+  margin-bottom: 8px;
+  padding: 10px;
+  background: var(--sb-card);
+  border: 1px solid var(--sb-line);
+  border-radius: 8px;
+}
+
+.ariful-sb-h {
+  margin: 0 0 8px;
+  font-size: 13px;
+  font-weight: 700;
+  color: var(--sb-muted);
+}
+
+.ariful-sb-note {
+  margin: 6px 0 0;
+  color: var(--sb-muted);
+  font-size: 12px;
+  overflow-wrap: anywhere;
+}
+
+.ariful-sb-info {
+  display: flex;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 4px 0;
+  border-bottom: 1px solid var(--sb-line);
+}
+
+.ariful-sb-info:last-child {
+  border-bottom: 0;
+}
+
+.ariful-sb-info-label {
+  flex: none;
+  color: var(--sb-muted);
+}
+
+.ariful-sb-info-value {
+  min-width: 0;
+  text-align: right;
+  font-weight: 600;
+  overflow-wrap: anywhere;
+  color: var(--sb-text);
+}
+
+a.ariful-sb-info-value {
+  color: var(--sb-primary);
+}
+
+.ariful-sb-info-value.none {
+  color: var(--sb-muted);
+  font-weight: 400;
+}
+
+/* --- buttons --- */
+
+.ariful-sb-actions,
+.ariful-sb-row,
+.ariful-sb-quick {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin: 8px 0 0;
+}
+
+.ariful-sb-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex: 1 1 auto;
+  min-height: 44px;
+  padding: 8px 12px;
+  border: 1px solid var(--sb-line);
+  border-radius: 8px;
+  background: var(--sb-card);
+  color: var(--sb-text);
+  font: inherit;
+  font-size: 14px;
+  font-weight: 700;
+  text-align: center;
+  text-decoration: none;
+  cursor: pointer;
+}
+
+.ariful-sb-btn.primary,
+.ariful-sb-call,
+.ariful-sb-wacall {
+  background: var(--sb-primary);
+  border-color: var(--sb-primary);
+  color: #ffffff;
+}
+
+.ariful-sb-message {
+  background: #1a7f43;
+  border-color: #1a7f43;
+  color: #ffffff;
+}
+
+.ariful-sb button:disabled {
+  opacity: 0.55;
+  cursor: not-allowed;
+}
+
+/* --- stage: big colorful one-tap chips --- */
+
+.ariful-sb-stages {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 8px;
+}
+
+.ariful-sb-stage {
+  min-height: 52px;
+  padding: 8px;
+  border: 3px solid transparent;
+  border-radius: 10px;
+  background: var(--c, #2457c5);
+  color: #ffffff;
+  font: inherit;
+  font-size: 15px;
+  font-weight: 700;
+  cursor: pointer;
+}
+
+.ariful-sb-stage.on {
+  border-color: var(--sb-text);
+  box-shadow: 0 0 0 2px var(--sb-card) inset;
+}
+
+.ariful-sb-amount {
+  margin-top: 10px;
+  padding: 10px;
+  border: 1px dashed var(--sb-line);
+  border-radius: 8px;
+}
+
+/* --- labels --- */
+
+.ariful-sb-chips {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.ariful-sb-chip {
+  min-height: 40px;
+  padding: 6px 14px;
+  border: 2px solid var(--c, #1f93ff);
+  border-radius: 999px;
+  background: var(--sb-card);
+  color: var(--sb-text);
+  font: inherit;
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.ariful-sb-chip.on {
+  background: var(--c, #1f93ff);
+  color: var(--t, #ffffff);
+}
+
+.ariful-sb-newlabel {
+  margin-top: 10px;
+}
+
+.ariful-sb-colors {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin-top: 8px;
+}
+
+.ariful-sb-color {
+  width: 36px;
+  height: 36px;
+  padding: 0;
+  border: 3px solid transparent;
+  border-radius: 50%;
+  background: var(--c, #1f93ff);
+  cursor: pointer;
+}
+
+.ariful-sb-color.on {
+  border-color: var(--sb-text);
+}
+
+.ariful-sb-newlabel-open {
+  margin-top: 10px;
+  width: 100%;
+}
+
+/* --- fields --- */
+
+.ariful-sb-field {
+  display: block;
+  margin-top: 8px;
+}
+
+.ariful-sb-field-label {
+  display: block;
+  margin-bottom: 4px;
+  color: var(--sb-muted);
+  font-size: 12px;
+}
+
+.ariful-sb-input {
+  display: block;
+  width: 100%;
+  min-height: 44px;
+  padding: 8px 10px;
+  border: 1px solid var(--sb-line);
+  border-radius: 8px;
+  background: var(--sb-card);
+  color: var(--sb-text);
+  font: inherit;
+  font-size: 15px;
+}
+
+textarea.ariful-sb-input {
+  min-height: 70px;
+  resize: vertical;
+}
+
+.ariful-sb-order-input {
+  margin-bottom: 8px;
+}
+
+/* --- status --- */
+
+.ariful-sb-status {
+  margin: 8px 0 0;
+  font-size: 13px;
+  font-weight: 600;
+}
+
+.ariful-sb-status:empty {
+  display: none;
+}
+
+.ariful-sb-status.ok {
+  color: var(--sb-ok);
+}
+
+.ariful-sb-status.error {
+  color: var(--sb-error);
+}

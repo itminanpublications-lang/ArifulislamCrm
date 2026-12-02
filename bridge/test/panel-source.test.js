@@ -89,8 +89,9 @@ test('index.html loads logic.js first, then softphone.js, then panel.js, and not
 
 const SOFTPHONE_JS = stripComments(read('softphone.js'));
 const WIDGET_JS = stripComments(read('call-widget.js'));
+const SIDEBAR_JS = stripComments(read('sidebar.js'));
 
-for (const [name, source] of [['softphone.js', SOFTPHONE_JS], ['call-widget.js', WIDGET_JS]]) {
+for (const [name, source] of [['softphone.js', SOFTPHONE_JS], ['call-widget.js', WIDGET_JS], ['sidebar.js', SIDEBAR_JS]]) {
   test(`${name} uses none of the forbidden constructs`, () => {
     for (const [pattern, label] of FORBIDDEN) {
       assert.doesNotMatch(source, pattern, `${name} uses ${label}`);
@@ -189,4 +190,25 @@ test('the panel only ever builds the call-permission request from ids; no phone 
 test('the call box says plainly that no WhatsApp call can be placed from here yet', () => {
   assert.match(read('panel.js'), /এখান থেকে এখনো WhatsApp কল করা যায় না/);
   assert.doesNotMatch(read('panel.js') + HTML, /(RTCPeerConnection|getUserMedia|navigator\.mediaDevices)/);
+});
+
+test('sidebar.js builds everything with createElement/textContent and only fetches paths built by logic.js', () => {
+  assert.match(SIDEBAR_JS, /createElement/);
+  assert.match(SIDEBAR_JS, /\.textContent\s*=/);
+  assert.match(SIDEBAR_JS, /credentials:\s*'same-origin'/);
+  assert.match(SIDEBAR_JS, /L\.buildRequest\(operation,\s*args\)/);
+  assert.doesNotMatch(SIDEBAR_JS, /setAttribute\(\s*['"]style['"]/);
+  assert.doesNotMatch(SIDEBAR_JS, /\.style\.(?!setProperty)\w+\s*=/);
+});
+
+test('sidebar.css is scoped to .ariful-sb and uses no outside resource', () => {
+  const css = read('sidebar.css').replace(/\/\*[\s\S]*?\*\//g, '');
+  assert.doesNotMatch(css, /url\(|@import/i);
+  for (const block of css.split('}')) {
+    const selectors = block.split('{')[0].trim();
+    if (!selectors) continue;
+    for (const selector of selectors.split(',').map((s) => s.trim())) {
+      assert.match(selector, /\.ariful-sb|^(html|body)\.dark \.ariful-sb|^(textarea|a)\.ariful-sb|^\.ariful-sb|^\.ariful-sb button/, `unscoped selector: ${selector}`);
+    }
+  }
 });

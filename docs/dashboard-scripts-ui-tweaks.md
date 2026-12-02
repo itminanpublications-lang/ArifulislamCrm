@@ -12,15 +12,25 @@ database; applying it is a separate, deliberate step.
 
 Chatwoot's installation setting `DASHBOARD_SCRIPTS` is added as the last items of
 `<body>` on every dashboard page (not on sensitive pages such as the login
-token pages). Set it to these four lines, exactly (the last two are the WhatsApp
-call widget, see the end of this file; it draws nothing unless calling is switched on):
+token pages). Set it to these eight lines, exactly and in this order (`defer` scripts run
+in order, so `logic.js` and `softphone.js` must come before the two scripts that use them):
 
 ```html
 <link rel="stylesheet" href="/panel/ui-tweaks.css">
 <script src="/panel/ui-tweaks.js" defer></script>
 <link rel="stylesheet" href="/panel/call-widget.css">
+<script src="/panel/logic.js" defer></script>
+<script src="/panel/softphone.js" defer></script>
 <script src="/panel/call-widget.js" defer></script>
+<link rel="stylesheet" href="/panel/sidebar.css">
+<script src="/panel/sidebar.js" defer></script>
 ```
+
+- `ui-tweaks.*`: hides "Upgrade" blocks, shows our name.
+- `logic.js`, `softphone.js`, `call-widget.*`: the WhatsApp call widget (see the end of this
+  file; it draws nothing unless calling is switched on).
+- `sidebar.*`: the Lead Panel inside the right contact sidebar (see "The sidebar Lead Panel"
+  below). If the sidebar is not found it does nothing and the "Lead Panel" tab stays.
 
 All are relative to the CRM's own address, so there is no domain to edit.
 
@@ -31,7 +41,11 @@ value = [
   '<link rel="stylesheet" href="/panel/ui-tweaks.css">',
   '<script src="/panel/ui-tweaks.js" defer></script>',
   '<link rel="stylesheet" href="/panel/call-widget.css">',
-  '<script src="/panel/call-widget.js" defer></script>'
+  '<script src="/panel/logic.js" defer></script>',
+  '<script src="/panel/softphone.js" defer></script>',
+  '<script src="/panel/call-widget.js" defer></script>',
+  '<link rel="stylesheet" href="/panel/sidebar.css">',
+  '<script src="/panel/sidebar.js" defer></script>'
 ].join("\n")
 config = InstallationConfig.find_or_initialize_by(name: 'DASHBOARD_SCRIPTS')
 config.value = value
@@ -118,4 +132,39 @@ WebRTC connection (microphone, Opus), then accept. Only one open tab answers a c
 "WhatsApp call" button shares this widget's call, because a dashboard-app iframe may
 not be allowed to use the microphone.
 
-To take only the widget away, remove its two lines from the value above and reload.
+
+To take only the widget away, remove `call-widget.css`, `softphone.js` and `call-widget.js`
+from the value above (keep `logic.js` while `sidebar.js` is in) and reload.
+
+## The sidebar Lead Panel (`/panel/sidebar.js`)
+
+`sidebar.js` + `sidebar.css` put the Lead Panel at the TOP of Chatwoot's right contact
+sidebar, on every conversation page, so agents need no extra tab.
+
+- It watches the page (MutationObserver plus a light poll for address changes). When the
+  address is `/app/accounts/N/.../conversations/M` and the right sidebar is found, it inserts
+  the panel as the first child of that sidebar and loads the chat through the agent's own
+  session (same cookie, same `/api/v1/...` calls as the tab).
+- **If the sidebar element is not found it does nothing**: no error, nothing drawn. The old
+  "Lead Panel" tab (the Dashboard App iframe) keeps working as the fallback.
+- Top mini-menu: **Profile | Stage | Order | Follow-up**.
+  - Profile: name, phone, WhatsApp, email, address, lead source, ad id; Call, WhatsApp Message
+    and (calling on) WhatsApp Call buttons, with the same `tel:` / `wa.me` / call-permission
+    logic as the tab.
+  - Stage: big one-tap chips. Shown names: New Lead, Interested, Not Interested, Order
+    Confirmed, Lost. The stored values do not change (Intake, Qualified, Not qualified,
+    Converted, Lost). Order Confirmed with no order value opens a small amount box; it saves
+    the value first, then the stage (the bridge sends Purchase as before). Below: label chips
+    (full-list replace, as before) and "+ New label" (name + colour, created in Chatwoot).
+  - Order: the order value (BDT).
+  - Follow-up: date, note, quick buttons Today / Tomorrow / 3 days (Dhaka calendar), Save, Clear.
+- Both `sidebar.js` and the tab use the same pure functions in `logic.js`.
+
+### Not verified
+
+The sidebar is found like this (SIDEBAR_SELECTORS in sidebar.js): in Chatwoot v4.20.2 the Contact
+panel is <div class="w-full"> and only it contains <div class="px-2 pb-8 list-group"> (read from
+`ContactPanel.vue` in Chatwoot's source), so the panel is inserted as the first child of the parent of
+`.list-group`. This was checked against the source, NOT in a live dashboard, and it breaks if a later
+Chatwoot version renames that class. If nothing matches, the panel does not appear (the tab
+remains). Change the list in `sidebar.js` if it ever needs to follow a new version.
