@@ -3,25 +3,26 @@
 // The sales report: totals per agent and per lead source, by day / week /
 // month, with CSV export.
 //
-// Served on its OWN port (REPORT_PORT, default 3100), published in
-// docker-compose.bridge.yml as 127.0.0.1:3100 only. Two consequences worth
-// being explicit about:
+// Served on its OWN port (REPORT_PORT, default 3100), never on the webhook
+// port 3000, so the webhook surface is not exposed by it. Two ways to reach it:
 //
-//   * The internet cannot reach this at all. Loopback binding is the real
-//     protection; the login protects against anything else on this machine
-//     and is what would make it safe behind a reverse proxy later.
-//   * The webhook port 3000 stays unpublished. Even if the login below were
-//     wrong, the webhook surface is not exposed by it.
+//   * locally: docker-compose.bridge.yml publishes 127.0.0.1:3100 only;
+//   * on the VPS: Caddy routes https://<domain>/report/ to bridge:3100 with
+//     `handle_path` (the prefix is stripped). Every link and form on the page is
+//     RELATIVE, so it works at "/" and under "/report/" alike. Set
+//     REPORT_TRUST_PROXY=true there, so the login blocking counts the real client
+//     (Caddy's X-Forwarded-For) and not the proxy.
+//
+// The page is always behind the login below (HTTP Basic, constant-time, failure
+// blocking) and is sent with a Content-Security-Policy that allows no script.
 //
 // FAIL CLOSED: with no REPORT_PASSWORD, or one shorter than 12 characters, the
 // listener refuses to start. The ledger keeps recording sales either way - the
 // report is a view, not the record.
-//
-// On a VPS this would need HTTPS and a real proxy. Plain HTTP is acceptable
-// here only because the traffic never leaves the machine.
 
 const http = require('node:http');
 const crypto = require('node:crypto');
+const net = require('node:net');
 
 const ledger = require('./ledger');
 
@@ -43,6 +44,24 @@ const stats = {
   blocked_ips: 0
 };
 
+// The page has one inline <style> and no script, so nothing but inline style is
+// allowed; the form may only submit to itself; nobody may frame it.
+const CSP = [
+  "default-src 'none'",
+  "style-src 'unsafe-inline'",
+  "form-action 'self'",
+  "base-uri 'none'",
+  "frame-ancestors 'none'"
+].join('; ');
+
+const SECURITY_HEADERS = {
+  'content-security-policy': CSP,
+  'x-content-type-options': 'nosniff',
+  'x-frame-options': 'DENY',
+  'referrer-policy': 'no-referrer',
+  'cache-control': 'no-store'
+};
+
 // --- login throttling -----------------------------------------------------
 //
 // In memory on purpose: a bridge restart clears it, which is acceptable for a
@@ -51,9 +70,20 @@ const stats = {
 const attempts = new Map();
 
 function clientIp(req) {
-  // Never trust X-Forwarded-For here: nothing is proxying this listener, so a
-  // header would be attacker-controlled and would let someone dodge the block.
-  return req.socket.remoteAddress || 'unknown';
+  const peer = req.socket.remoteAddress || 'unknown';
+  // Behind Caddy every request comes from the proxy's address, so one bad password
+  // would block everybody. With REPORT_TRUST_PROXY=true the address Caddy puts in
+  // X-Forwarded-For (the LAST entry: Caddy replaces what a client sends) is used.
+  // Off by default: with nothing proxying this listener the header is attacker-
+  // controlled and would let someone dodge the block.
+  if (!trustProxy()) return peer;
+  const forwarded = String(req.headers['x-forwarded-for'] || '').split(',').map((part) => part.trim()).filter(Boolean);
+  const last = forwarded[forwarded.length - 1];
+  return last && net.isIP(last) ? last : peer;
+}
+
+function trustProxy() {
+  return /^true$/i.test(String(process.env.REPORT_TRUST_PROXY || 'false').trim());
 }
 
 function blockState(ip, now = Date.now()) {
@@ -221,7 +251,8 @@ function renderHtml(data) {
     if (data.from) query.set('from', data.from);
     if (data.to) query.set('to', data.to);
     const active = data.period === p ? ' class="active"' : '';
-    return `<a href="/?${query.toString()}"${active}>${text}</a>`;
+    // relative: "?..." keeps the current path, so it works at "/" and under "/report/"
+    return `<a href="?${query.toString()}"${active}>${text}</a>`;
   };
 
   const csvQuery = new URLSearchParams({ period: data.period });
@@ -261,14 +292,14 @@ function renderHtml(data) {
 <p class="sub">Confirmed sales from the bridge ledger. Dates are Asia/Dhaka. Value counts confirmed sales only; cancelled rows are kept and counted separately.</p>
 
 <nav>${link('day', 'Day')} ${link('week', 'Week')} ${link('month', 'Month')}
-  <a href="/report.csv?${csvQuery.toString()}">Download CSV</a></nav>
+  <a href="report.csv?${csvQuery.toString()}">Download CSV</a></nav>
 
-<form method="get" action="/">
+<form method="get" action="./">
   <input type="hidden" name="period" value="${escapeHtml(data.period)}">
   <label>From <input type="date" name="from" value="${escapeHtml(data.from || '')}"></label>
   <label>To <input type="date" name="to" value="${escapeHtml(data.to || '')}"></label>
   <button type="submit">Apply</button>
-  <a href="/?period=${escapeHtml(data.period)}">Clear</a>
+  <a href="?period=${escapeHtml(data.period)}">Clear</a>
 </form>
 
 <div class="totals">
@@ -281,7 +312,7 @@ ${table('Per agent', data.byAgent, 'Agent')}
 ${table('Per lead source', data.byLeadSource, 'Lead source')}
 ${table(`Per ${data.period}`, data.byPeriod, data.period === 'day' ? 'Date' : data.period === 'week' ? 'Week' : 'Month')}
 
-<footer>Served on 127.0.0.1 only. ${ledger.stats.rows} row(s) in the ledger.</footer>
+<footer>${ledger.stats.rows} row(s) in the ledger.</footer>
 </body></html>`;
 }
 
@@ -321,7 +352,7 @@ function handler(log) {
     const ip = clientIp(req);
 
     const send = (code, body, headers = {}) => {
-      res.writeHead(code, { 'content-length': Buffer.byteLength(body), ...headers });
+      res.writeHead(code, { 'content-length': Buffer.byteLength(body), ...SECURITY_HEADERS, ...headers });
       res.end(body);
     };
 
@@ -425,7 +456,7 @@ function start(log) {
       user: USER,
       max_failures: MAX_FAILURES,
       block_minutes: BLOCK_MINUTES,
-      note: 'the container does not publish this port; it is reachable only from inside the Docker network (or docker exec) until it is routed'
+      note: 'the container does not publish this port; it is reachable inside the Docker network, and through Caddy at /report/ when that rule is set'
     });
   });
   return server;
@@ -438,6 +469,8 @@ module.exports = {
   renderHtml,
   renderCsv,
   checkBasicAuth,
+  clientIp,
+  CSP,
   passwordProblem,
   blockState,
   recordFailure,

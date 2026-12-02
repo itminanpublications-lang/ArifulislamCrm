@@ -454,3 +454,12 @@ Everything above is covered by offline tests with fakes. It has **not** been run
 a real Meta account or a real Chatwoot, so the exact answers of `call_permissions`
 (field names, limits), the template route, and Meta's error codes follow Meta's
 documentation and must be tried once with a test number before the flag is turned on.
+
+# Sales report behind Caddy
+
+On the VPS the report is served at `https://<domain>/report/`: Caddy routes
+`/report/*` to `bridge:3100` with `handle_path` (the prefix is stripped), no port is
+published, and `REPORT_TRUST_PROXY=true` makes the login blocking count the real visitor
+(Caddy's `X-Forwarded-For`). Every link on the page is relative, the login is unchanged,
+and every answer now has a Content-Security-Policy and `Cache-Control: no-store`. The exact
+Caddy lines are in `docs/report-behind-caddy.md` and `docs/bridge-service-snippet.yaml`.

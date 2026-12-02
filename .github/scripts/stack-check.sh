@@ -16,6 +16,8 @@
 #   - the sh -c / heredoc really produces a Caddyfile that Caddy accepts
 #   - / and /api/... and /webhook and /healthz go to rails, never to the bridge
 #   - /panel/ goes to the bridge, /panel redirects, path tricks do not leak
+#   - /report/ (the sales report, bridge port 3100) asks for a login (401), refuses a
+#     wrong password, answers 200 for the right one, and its links keep the prefix
 #   - Caddy starts and serves the CRM while the bridge is DOWN (/panel/ = 502)
 #   - the bridge container publishes no port
 set -euo pipefail
@@ -70,6 +72,10 @@ services:
   bridge:
     image: ${BRIDGE_IMAGE}
     pull_policy: never
+    environment:
+      - REPORT_USER=ci-report
+      - REPORT_PASSWORD=ci-only-report-password-123
+      - REPORT_MAX_FAILURES=20
 EOF
 
 echo "== 1. the snippet is valid Docker Compose =="
@@ -125,8 +131,40 @@ echo "$redirect"
 has 'HTTP/[0-9.]* 308' "$redirect" || fail "/panel does not redirect with 308"
 grep -qi '^location: /panel/' <<<"$redirect" || fail "/panel does not redirect to /panel/"
 
+echo "== 4b. the sales report at /report/ (login, wrong password, right password) =="
+# The bridge must be listening on 3100 first (it starts the report a moment after /panel/).
+for i in $(seq 1 30); do
+  code="$(curlc -o /dev/null -w '%{http_code}' "$BASE/report/" || true)"
+  [ "$code" = "401" ] && break
+  sleep 1
+done
+report_headers="$(curlc -D - -o /dev/null "$BASE/report/")"
+echo "$report_headers"
+has 'HTTP/[0-9.]* 401' "$report_headers" || fail "/report/ without a login is not 401"
+grep -qi '^www-authenticate: Basic' <<<"$report_headers" || fail "/report/ does not ask for a login"
+grep -qi "^content-security-policy: .*default-src 'none'" <<<"$report_headers" || fail "no CSP on /report/"
+expect_eq "/report/ with a wrong password" "$(curlc -u ci-report:not-the-password-123 -o /dev/null -w '%{http_code}' "$BASE/report/")" "401"
+expect_eq "/report/ with a wrong user" "$(curlc -u someone:ci-only-report-password-123 -o /dev/null -w '%{http_code}' "$BASE/report/")" "401"
+expect_eq "/report/ with the right login" "$(curlc -u ci-report:ci-only-report-password-123 -o /dev/null -w '%{http_code}' "$BASE/report/")" "200"
+report_page="$(curlc -u ci-report:ci-only-report-password-123 "$BASE/report/")"
+has 'Sales per agent' "$report_page" || fail "the /report/ page is not the sales report"
+if grep -q 'href="/' <<<"$report_page" || grep -q 'action="/' <<<"$report_page"; then fail "the report page has a link that ignores the /report/ prefix"; fi
+has 'href="report.csv?' "$report_page" || fail "the report page has no relative CSV link"
+report_csv="$(curlc -u ci-report:ci-only-report-password-123 -D - "$BASE/report/report.csv")"
+has 'HTTP/[0-9.]* 200' "$report_csv" || fail "/report/report.csv is not 200"
+grep -qi '^content-type: text/csv' <<<"$report_csv" || fail "/report/report.csv is not text/csv"
+expect_eq "/report/?period=week (a relative link) with the login" "$(curlc -u ci-report:ci-only-report-password-123 -o /dev/null -w '%{http_code}' "$BASE/report/?period=week")" "200"
+report_redirect="$(curlc -D - -o /dev/null "$BASE/report")"
+has 'HTTP/[0-9.]* 308' "$report_redirect" || fail "/report does not redirect with 308"
+grep -qi '^location: /report/' <<<"$report_redirect" || fail "/report does not redirect to /report/"
+# Only the /report/ prefix belongs to the report; the rest still goes to rails.
+expect_eq "GET /report.csv goes to rails" "$(curlc "$BASE/report.csv")" "RAILS GET /report.csv"
+expect_eq "GET /reportx goes to rails" "$(curlc "$BASE/reportx")" "RAILS GET /reportx"
+expect_eq "GET / still goes to rails" "$(curlc "$BASE/")" "RAILS GET /"
+expect_eq "GET /panel/ still goes to the bridge" "$(curlc -o /dev/null -w '%{http_code}' "$BASE/panel/")" "200"
+
 echo "== 5. path tricks do not expose the bridge =="
-for trick in '/panel/../healthz' '/panel/%2e%2e/healthz' '/panel/..%2fhealthz' '/panel/../webhook' '/panel/../server.js'; do
+for trick in '/panel/../healthz' '/panel/%2e%2e/healthz' '/panel/..%2fhealthz' '/panel/../webhook' '/panel/../server.js' '/report/../healthz' '/report/%2e%2e/healthz' '/report/..%2fwebhook'; do
   out="$(curlc --path-as-is "$BASE$trick")"
   if has '"ok":true' "$out" || has 'use strict' "$out"; then fail "$trick reached the bridge: $out"; fi
   echo "$trick -> ${out:0:60}"
