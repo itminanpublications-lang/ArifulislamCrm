@@ -1,0 +1,61 @@
+/* Meta settings page. Served from this origin only (CSP default-src 'self'): no inline styles. */
+
+:root {
+  --bg: #f4f6f9;
+  --card: #ffffff;
+  --text: #1f2d3d;
+  --muted: #5b6b7b;
+  --line: #d9dfe7;
+  --primary: #2457c5;
+  --ok: #1a7f43;
+  --error: #c0262d;
+}
+
+* { box-sizing: border-box; }
+
+body {
+  margin: 0;
+  background: var(--bg);
+  color: var(--text);
+  font: 15px/1.5 system-ui, sans-serif;
+}
+
+.st-app { max-width: 760px; margin: 0 auto; padding: 16px; }
+.st-top { display: flex; align-items: center; justify-content: space-between; gap: 12px; margin-bottom: 12px; }
+h1 { margin: 0; font-size: 20px; }
+h2 { margin: 0 0 10px; font-size: 16px; }
+.st-link { color: var(--primary); }
+
+.st-card { background: var(--card); border: 1px solid var(--line); border-radius: 10px; padding: 14px; margin-bottom: 14px; }
+.st-notice { padding: 10px; border: 1px dashed var(--line); border-radius: 8px; color: var(--muted); }
+.st-hint { margin: 8px 0 0; color: var(--muted); font-size: 13px; overflow-wrap: anywhere; }
+.st-hint:empty { display: none; }
+
+.st-check { display: flex; gap: 10px; align-items: flex-start; margin: 8px 0; }
+.st-check input { width: 22px; height: 22px; margin-top: 2px; flex: none; }
+
+.st-field-label { display: block; margin: 12px 0 4px; color: var(--muted); font-size: 13px; }
+.st-input { display: block; width: 100%; min-height: 44px; padding: 8px 10px; border: 1px solid var(--line); border-radius: 8px; background: var(--card); color: var(--text); font: inherit; }
+
+.st-row { display: flex; gap: 8px; margin-top: 12px; flex-wrap: wrap; }
+.st-btn { min-height: 44px; padding: 8px 16px; border: 1px solid var(--line); border-radius: 8px; background: var(--card); color: var(--text); font: inherit; font-weight: 700; cursor: pointer; }
+.st-btn.primary { background: var(--primary); border-color: var(--primary); color: #ffffff; }
+.st-btn:disabled { opacity: 0.55; cursor: not-allowed; }
+
+.st-result { margin: 10px 0 0; font-weight: 700; }
+.st-result.ok, .st-status.ok { color: var(--ok); }
+.st-result.error, .st-status.error { color: var(--error); }
+.st-result:empty, .st-status:empty { display: none; }
+.st-status { margin: 8px 0 0; font-weight: 600; }
+
+.st-pre { margin: 8px 0 0; padding: 10px; background: var(--bg); border: 1px solid var(--line); border-radius: 8px; overflow-x: auto; font-size: 12px; white-space: pre-wrap; overflow-wrap: anywhere; }
+
+.st-table-wrap { overflow-x: auto; }
+.st-table { width: 100%; border-collapse: collapse; font-size: 13px; }
+.st-table th, .st-table td { padding: 6px 8px; border-bottom: 1px solid var(--line); text-align: left; vertical-align: top; }
+.st-table th { color: var(--muted); font-weight: 600; }
+.st-mode { display: inline-block; padding: 1px 8px; border-radius: 999px; font-size: 12px; font-weight: 700; color: #ffffff; background: var(--muted); }
+.st-mode.sent { background: var(--ok); }
+.st-mode.failed { background: var(--error); }
+.st-mode.dry_run { background: #9a5b00; }
+.st-mode.test { background: var(--primary); }

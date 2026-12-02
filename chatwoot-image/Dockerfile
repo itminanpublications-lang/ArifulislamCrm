@@ -21,3 +21,8 @@ RUN test -f /app/LICENSE && test ! -e /app/enterprise
 
 # Our own Ruby must at least parse; the CI boot test then loads it for real.
 RUN for f in /app/config/initializers/ariful_crm.rb /app/lib/ariful_crm/*.rb /app/app/controllers/super_admin/ariful_*.rb; do ruby -c "$f" > /dev/null || exit 1; done
+
+# Our brand files must be in the image: Super Admin has these three paths written into its
+# templates, and the login page reads the same paths from the LOGO settings (setup/part_g_logo.rb).
+RUN for f in logo.svg logo_dark.svg logo_thumbnail.svg; do test -s "/app/public/brand-assets/$f" || exit 1; done \
+ && for f in favicon-16x16.png favicon-32x32.png favicon-96x96.png favicon-512x512.png apple-touch-icon.png; do test -s "/app/public/$f" || exit 1; done

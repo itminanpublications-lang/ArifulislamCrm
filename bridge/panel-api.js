@@ -29,6 +29,7 @@
 const { toWaId, publicStatus } = require('./whatsapp');
 const { keyFor } = require('./call-requests');
 const { createCallRoutes } = require('./panel-calls');
+const { createSettingsRoutes } = require('./panel-settings');
 
 const PATH = '/panel/api/whatsapp/call-permission';
 const PREFIX = '/panel/api/';
@@ -167,7 +168,7 @@ function readJsonBody(req, maxBytes = MAX_BODY_BYTES) {
   });
 }
 
-function createPanelApi({ config, client, chatwoot, requests, agentLimiter, log, now = () => Date.now(), calls = null }) {
+function createPanelApi({ config, client, chatwoot, requests, agentLimiter, log, now = () => Date.now(), calls = null, adminSettings = null }) {
   const logger = log || (() => {});
 
   function send(res, status, body, extraHeaders = {}) {
@@ -189,6 +190,14 @@ function createPanelApi({ config, client, chatwoot, requests, agentLimiter, log,
     ? createCallRoutes({
       config, client, chatwoot, calls, send, fail, log: logger, now,
       deps: { readSession, isSameOrigin, readJsonBody, describeConversation, toPositiveInt }
+    })
+    : null;
+
+  // The Meta settings page API under /panel/api/settings, for Chatwoot administrators only (null unless given).
+  const settingsRoutes = adminSettings
+    ? createSettingsRoutes({
+      chatwoot, store: adminSettings.store, capi: adminSettings.capi, sendEvent: adminSettings.sendEvent, send, fail, log: logger, now,
+      deps: { readSession, isSameOrigin, readJsonBody, toPositiveInt }
     })
     : null;
 
@@ -258,6 +267,7 @@ function createPanelApi({ config, client, chatwoot, requests, agentLimiter, log,
   async function route(req, res) {
     const url = new URL(req.url, 'http://bridge');
     if (callRoutes && callRoutes.handles(url.pathname)) return callRoutes.handle(req, res, url);
+    if (settingsRoutes && settingsRoutes.handles(url.pathname)) return settingsRoutes.handle(req, res, url);
     if (url.pathname !== PATH) return fail(res, 404, 'not_found');
 
     if (req.method !== 'GET' && req.method !== 'POST') {

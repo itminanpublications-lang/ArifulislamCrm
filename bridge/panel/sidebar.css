@@ -347,3 +347,27 @@ textarea.ariful-sb-input {
 .ariful-sb-status.error {
   color: var(--sb-error);
 }
+
+/* --- Settings link (administrators only) --- */
+
+.ariful-sb-head-right {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.ariful-sb-settings {
+  display: inline-flex;
+  align-items: center;
+  min-height: 32px;
+  padding: 4px 10px;
+  border: 1px solid var(--sb-primary);
+  border-radius: 6px;
+  color: var(--sb-primary);
+  font-weight: 700;
+  text-decoration: none;
+}
+
+.ariful-sb-settings[hidden] {
+  display: none;
+}

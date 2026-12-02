@@ -15,8 +15,12 @@ const path = require('node:path');
 
 const API_VERSION = process.env.META_API_VERSION || 'v27.0';
 const TOKEN = process.env.META_ACCESS_TOKEN || '';
-const TEST_EVENT_CODE = process.env.META_TEST_EVENT_CODE || '';
-const TEST_MODE = /^true$/i.test(process.env.TEST_MODE || 'true');
+// TEST_MODE and the test event code can be changed from the Settings page while running (settings.js),
+// so they are read on every use, never kept in a constant.
+const settings = require('./settings');
+
+const isTestMode = () => settings.getShared().current().testMode;
+const testEventCode = () => settings.getShared().current().testEventCode;
 const LEAD_EVENT_SOURCE = process.env.LEAD_EVENT_SOURCE || 'Ariful Islam CRM';
 const CURRENCY = process.env.PURCHASE_CURRENCY || 'BDT';
 const WEBHOOK_SECRET = process.env.CHATWOOT_WEBHOOK_SECRET || '';
@@ -199,7 +203,7 @@ function buildEvent({ eventName, eventId, eventTime, userData, custom }) {
 // test_event_code is a top-level sibling of data, not part of each event.
 function buildBody(event) {
   const body = { data: [event] };
-  if (TEST_MODE && TEST_EVENT_CODE) body.test_event_code = TEST_EVENT_CODE;
+  if (isTestMode() && testEventCode()) body.test_event_code = testEventCode();
   return body;
 }
 
@@ -267,9 +271,11 @@ module.exports = {
   API_VERSION,
   CURRENCY,
   LEAD_EVENT_SOURCE,
-  TEST_MODE,
+  isTestMode,
+  testEventCode,
+  get TEST_MODE() { return isTestMode(); },
   hasToken: Boolean(TOKEN),
-  hasTestEventCode: Boolean(TEST_EVENT_CODE),
+  get hasTestEventCode() { return Boolean(testEventCode()); },
   EVENT_LABELS,
   isEventLabel,
   datasets,

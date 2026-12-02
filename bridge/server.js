@@ -37,7 +37,9 @@ const { createWebhookTee } = require('./webhook-tee');
 const PORT = Number(process.env.PORT || 3000);
 const SECRET = process.env.CHATWOOT_WEBHOOK_SECRET || '';
 const MAX_AGE = Number(process.env.SIGNATURE_MAX_AGE_SECONDS || 300);
-const DRY_RUN = /^true$/i.test(process.env.DRY_RUN || 'false');
+// DRY_RUN and TEST_MODE can be changed from the Settings page while running (settings.js).
+const settingsStore = require('./settings');
+const isDryRun = () => settingsStore.getShared().current().dryRun;
 const MAX_BODY_BYTES = 1024 * 1024;
 
 function log(level, fields) {
@@ -97,6 +99,8 @@ const callsApi = panelApi.createPanelApi({
   // At most 20 requests an hour per agent, whatever the customers' own limits.
   agentLimiter: callRequests.createWindowLimiter({ max: 20, windowMs: callRequests.HOUR_MS }),
   calls: callStore,
+  // the Meta settings page, for Chatwoot administrators (panel-settings.js)
+  adminSettings: { store: settingsStore.getShared(), capi },
   log
 });
 
@@ -183,7 +187,7 @@ async function handleConversationUpdated(payload, deliveryId) {
     conversation_id: conversationId,
     inbox_id: payload.inbox_id,
     labels,
-    dry_run: DRY_RUN
+    dry_run: isDryRun()
   });
 
   // Labels no longer send Meta events. The meta_lead_stage conversation
@@ -216,7 +220,7 @@ const server = http.createServer(async (req, res) => {
   if (req.method === 'GET' && req.url === '/healthz') {
     send(200, {
       ok: true,
-      dry_run: DRY_RUN,
+      dry_run: isDryRun(),
       test_mode: capi.TEST_MODE,
       token_present: capi.hasToken,
       secret_present: Boolean(SECRET),
@@ -349,7 +353,7 @@ server.listen(PORT, '0.0.0.0', () => {
   log('info', {
     msg: 'bridge listening',
     port: PORT,
-    dry_run: DRY_RUN,
+    dry_run: isDryRun(),
     test_mode: capi.TEST_MODE,
     api_version: capi.API_VERSION,
     purchase_currency: capi.CURRENCY,

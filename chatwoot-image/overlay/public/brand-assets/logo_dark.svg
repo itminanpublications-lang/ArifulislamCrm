@@ -1,0 +1,6 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="400" height="80" viewBox="0 0 400 80" role="img" aria-label="Ariful Islam CRM">
+  <!-- PLACEHOLDER logo (dark background). Replace this file with your own; keep the name logo_dark.svg. See docs/logo.md. -->
+  <rect x="4" y="8" width="64" height="64" rx="14" fill="#6f9bff"/>
+  <text x="36" y="55" font-family="Arial, Helvetica, sans-serif" font-size="40" font-weight="700" fill="#10151c" text-anchor="middle">A</text>
+  <text x="82" y="50" font-family="Arial, Helvetica, sans-serif" font-size="28" font-weight="700" fill="#e6ebf1">Ariful Islam CRM</text>
+</svg>

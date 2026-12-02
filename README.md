@@ -109,6 +109,7 @@ Get-Content -Raw setup\part_a_labels_and_attributes.rb | docker compose -f docke
 | `part_c_branding.rb` | installation and brand name |
 | `part_d_followup_attributes.rb` | `follow_up_date`, `follow_up_note`, the `follow-up-due` label |
 | `part_e_lead_source_attributes.rb` | `lead_source` plus the ad-tracking attributes |
+| `part_g_logo.rb` | `LOGO`, `LOGO_DARK`, `LOGO_THUMBNAIL` point at our brand files (`docs/logo.md`) |
 | `create_followup_bot_print_token.rb` | the agent bot that posts reminder notes |
 | `create_automation_user_print_token.rb` | the admin user the ledger search uses |
 | `create_webhook_print_secret.rb` | the account webhook pointing at the bridge |

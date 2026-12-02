@@ -51,9 +51,11 @@
 const capi = require('./capi');
 const store = require('./store');
 const cw = require('./chatwoot');
+const settings = require('./settings');
 
 const ENABLED = /^true$/i.test(process.env.STAGE_CAPI_ENABLED || 'true');
-const DRY_RUN = /^true$/i.test(process.env.DRY_RUN || 'false');
+// DRY_RUN can be changed from the Settings page while running (settings.js).
+const isDryRun = () => settings.getShared().current().dryRun;
 
 const PAGE_ID = (process.env.PAGE_ID || '').trim();
 const WHATSAPP_BUSINESS_ACCOUNT_ID = (process.env.WHATSAPP_BUSINESS_ACCOUNT_ID || '').trim();
@@ -252,8 +254,8 @@ function buildBusinessMessagingEvent({ eventName, eventId, eventTime, messagingC
 
 function buildBody(event) {
   const body = { data: [event] };
-  if (capi.TEST_MODE && capi.hasTestEventCode) {
-    body.test_event_code = process.env.META_TEST_EVENT_CODE || '';
+  if (capi.isTestMode() && capi.testEventCode()) {
+    body.test_event_code = capi.testEventCode();
   }
   return body;
 }
@@ -373,7 +375,8 @@ async function handleStageChange(payload, deliveryId, log) {
   });
   const body = buildBody(event);
 
-  if (DRY_RUN) {
+  if (isDryRun()) {
+    settings.getShared().recordEvent({ event_name: eventName, stage: newStage, mode: 'dry_run', result: 'dry run: not sent to Meta', conversation_id: conversationId });
     log('info', {
       msg: 'stage: DRY RUN - not sent',
       conversation_id: conversationId,
@@ -420,6 +423,14 @@ async function handleStageChange(payload, deliveryId, log) {
   } finally {
     store.release(storeKey);
   }
+
+  settings.getShared().recordEvent({
+    event_name: eventName,
+    stage: newStage,
+    mode: result.ok ? 'sent' : 'failed',
+    result: capi.maskSecrets(result.ok ? `sent, HTTP ${result.status}${capi.isTestMode() && capi.testEventCode() ? ' (test event)' : ''}` : `failed: ${result.error || 'HTTP ' + result.status}`),
+    conversation_id: conversationId
+  });
 
   if (result.ok) {
     log('info', {

@@ -293,6 +293,38 @@ async function getInboxesAsAgent(session, fetchImpl = fetch) {
   }
 }
 
+// The logged-in agent's own profile (GET /api/v1/profile), asked with that agent's session headers. Its
+// accounts[] list carries the agent's role per account (administrator / agent). Returns { status, body }
+// and never throws: 200 = ok, 401/403 = the session is not valid, 0 = Chatwoot not reachable.
+async function getProfileAsAgent(session, fetchImpl = fetch) {
+  const headers = {
+    'access-token': session.accessToken,
+    client: session.client,
+    uid: session.uid,
+    'token-type': session.tokenType || 'Bearer',
+    accept: 'application/json'
+  };
+  if (session.expiry) headers.expiry = session.expiry;
+
+  const controller = new AbortController();
+  const timer = setTimeout(() => controller.abort(), TIMEOUT_MS);
+  try {
+    const res = await fetchImpl(`${BASE}/api/v1/profile`, { method: 'GET', headers, signal: controller.signal });
+    const text = await res.text();
+    let body = null;
+    try {
+      body = text ? JSON.parse(text) : null;
+    } catch {
+      body = null;
+    }
+    return { status: res.status, body };
+  } catch {
+    return { status: 0, body: null };
+  } finally {
+    clearTimeout(timer);
+  }
+}
+
 module.exports = {
   BASE,
   ACCOUNT_ID,
@@ -313,5 +345,6 @@ module.exports = {
   findWhatsappConversation,
   getConversationAsAgent,
   getInboxesAsAgent,
+  getProfileAsAgent,
   updateContactCustomAttributes
 };

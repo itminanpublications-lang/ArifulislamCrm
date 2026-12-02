@@ -20,6 +20,7 @@
   const TEXT = {
     title: 'Lead Panel',
     refresh: 'Refresh',
+    settings: 'Settings',
     loading: 'Loading…',
     loadFailed: 'Could not load this chat. Tap Refresh.',
     tabs: { profile: 'Profile', stage: 'Stage', order: 'Order', followup: 'Follow-up' },
@@ -198,8 +199,17 @@
 
     const header = el('div', 'ariful-sb-head');
     header.appendChild(el('h3', 'ariful-sb-title', TEXT.title));
+    const headRight = el('div', 'ariful-sb-head-right');
+    // The Settings link is for Chatwoot administrators only: it stays hidden until the bridge says this
+    // agent is one (GET /panel/api/settings/me answers 404 to everybody else).
+    const settingsLink = el('a', 'ariful-sb-settings', TEXT.settings);
+    settingsLink.hidden = true;
+    settingsLink.target = '_blank';
+    settingsLink.rel = 'noopener noreferrer';
+    headRight.appendChild(settingsLink);
     const refreshButton = button('ariful-sb-refresh', TEXT.refresh, () => reload());
-    header.appendChild(refreshButton);
+    headRight.appendChild(refreshButton);
+    header.appendChild(headRight);
     container.appendChild(header);
 
     const tabBar = el('div', 'ariful-sb-tabs');
@@ -667,6 +677,7 @@
       state.newLabelName = '';
       state.accountLabels = null;
       state.callPerm = null;
+      settingsLink.hidden = true;
       setStatus('', '');
       draw();
 
@@ -697,12 +708,17 @@
       state.labels = ctx.labels;
       draw();
 
-      const [all] = await Promise.allSettled([
+      const [all, admin] = await Promise.allSettled([
         request('accountLabels', { accountId }),
+        request('settingsAccess', { accountId }),
         loadCallPermission(ctx)
       ]);
       if (token !== state.loadToken) return;
       if (all.status === 'fulfilled' && all.value && Array.isArray(all.value.payload)) state.accountLabels = all.value.payload;
+      if (admin.status === 'fulfilled' && admin.value && admin.value.admin === true) {
+        settingsLink.href = `/panel/settings?account_id=${accountId}`;
+        settingsLink.hidden = false;
+      }
       draw();
     }
 

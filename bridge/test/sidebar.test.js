@@ -355,7 +355,7 @@ test('amount box can be cancelled, and with a saved value Order Confirmed saves 
   await settle();
   await one(root, 'ariful-sb-amount-cancel').click();
   assert.equal(byClass(root, 'ariful-sb-amount-input').length, 0);
-  assert.equal(rec.log.filter((e) => e.operation.startsWith('set')).length, 0);
+  assert.equal(rec.log.filter((e) => /^set(Conversation|Contact)/.test(e.operation)).length, 0);
 
   const withValue = JSON.parse(JSON.stringify(CONVERSATION));
   withValue.meta.sender.custom_attributes.order_value_bdt = 1800;

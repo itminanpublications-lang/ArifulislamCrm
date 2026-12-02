@@ -152,9 +152,13 @@ expect_eq "GET /panel/api/whatsapp/call-permission reaches the bridge (feature o
   "$(curlc "$BASE/panel/api/whatsapp/call-permission?account_id=1&conversation_id=1")" '{"enabled":false}'
 panel_css="$(curlc -D - -o /dev/null "$BASE/panel/panel.css")"
 grep -qi '^content-type: text/css' <<<"$panel_css" || fail "/panel/panel.css is not text/css"
-for asset in call-widget.js softphone.js call-widget.css sidebar.js sidebar.css; do
+for asset in call-widget.js softphone.js call-widget.css sidebar.js sidebar.css settings.html settings.js settings.css; do
   expect_eq "GET /panel/$asset" "$(curlc -o /dev/null -w '%{http_code}' "$BASE/panel/$asset")" "200"
 done
+
+# The Meta settings page is a static file; its API refuses a request without a Chatwoot session.
+expect_eq "GET /panel/settings serves the page" "$(curlc -o /dev/null -w '%{http_code}' "$BASE/panel/settings")" "200"
+expect_eq "GET /panel/api/settings/me without a session" "$(curlc -o /dev/null -w '%{http_code}' "$BASE/panel/api/settings/me?account_id=1")" "401"
 
 redirect="$(curlc -D - -o /dev/null "$BASE/panel")"
 echo "$redirect"

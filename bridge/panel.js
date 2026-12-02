@@ -69,6 +69,9 @@ function handles(url) {
 function resolveFile(rawPath) {
   let rest = rawPath.slice(PREFIX.length);
   if (rest === '') rest = 'index.html';
+  // The Meta settings page. The page itself holds no data; its API (panel-settings.js) answers 404 to
+  // everyone who is not a Chatwoot administrator, and the page then shows "not found".
+  if (rest === 'settings') rest = 'settings.html';
 
   let decoded;
   try {

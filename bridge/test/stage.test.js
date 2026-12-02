@@ -623,3 +623,63 @@ test('a failed send releases the claim, so the next webhook retries', async () =
   assert.deepEqual(outcomes, ['failed', 'sent', 'already_sent']);
   assert.equal(calls.send.length, 2);
 });
+
+// --- settings changed while running (bridge/settings.js, the Settings page) ----------------------------
+
+test('DRY_RUN and the test event code set on the Settings page apply at once, and the events are logged', async () => {
+  reset();
+  const settingsModule = require('../settings');
+  const previous = settingsModule.getShared();
+  const store = settingsModule.setShared(settingsModule.createSettings({
+    file: path.join(stateDir, 'settings-runtime.json'),
+    env: { DRY_RUN: 'false', TEST_MODE: 'true', META_TEST_EVENT_CODE: '' }
+  }));
+  try {
+    const ctwa = { ctwa_clid: CTWA_CLID };
+
+    // dry run ON: nothing goes to Meta, the event is only logged
+    assert.equal(store.update({ dry_run: true }, 'admin@example.test').ok, true);
+    const first = await stage.handleStageChange(stageChange({ id: newConversationId(), to: 'Intake', channel: 'whatsapp', extraAttrs: ctwa }), 'd-1', log);
+    assert.equal(first, 'dry_run');
+    assert.equal(calls.send.length, 0);
+    assert.equal(store.recentEvents()[0].mode, 'dry_run');
+    assert.equal(store.recentEvents()[0].event_name, 'LeadSubmitted');
+    assert.equal(store.recentEvents()[0].stage, 'Intake');
+
+    // dry run OFF again, test code set: sent, with the test code in the body
+    assert.equal(store.update({ dry_run: false, test_mode: true, test_event_code: 'TEST4242' }, 'admin@example.test').ok, true);
+    const second = await stage.handleStageChange(stageChange({ id: newConversationId(), to: 'Intake', channel: 'whatsapp', extraAttrs: ctwa }), 'd-2', log);
+    assert.equal(second, 'sent');
+    assert.equal(calls.send.length, 1);
+    assert.equal(calls.send[0].body.test_event_code, 'TEST4242');
+    assert.equal(store.recentEvents()[0].mode, 'sent');
+    assert.match(store.recentEvents()[0].result, /test event/);
+
+    // test mode OFF: the code is no longer sent
+    assert.equal(store.update({ test_mode: false }, 'admin@example.test').ok, true);
+    const third = await stage.handleStageChange(stageChange({ id: newConversationId(), to: 'Intake', channel: 'whatsapp', extraAttrs: ctwa }), 'd-3', log);
+    assert.equal(third, 'sent');
+    assert.equal(calls.send[1].body.test_event_code, undefined);
+  } finally {
+    settingsModule.setShared(previous);
+  }
+});
+
+test('a failed send is logged as failed in the last-events list', async () => {
+  reset();
+  behavior.sendFailuresLeft = 1;
+  const settingsModule = require('../settings');
+  const previous = settingsModule.getShared();
+  const store = settingsModule.setShared(settingsModule.createSettings({
+    file: path.join(stateDir, 'settings-failed.json'),
+    env: { DRY_RUN: 'false', TEST_MODE: 'false' }
+  }));
+  try {
+    const outcome = await stage.handleStageChange(stageChange({ id: newConversationId(), to: 'Intake', channel: 'whatsapp', extraAttrs: { ctwa_clid: CTWA_CLID } }), 'd-f', log);
+    assert.equal(outcome, 'failed');
+    assert.equal(store.recentEvents()[0].mode, 'failed');
+    assert.match(store.recentEvents()[0].result, /failed/);
+  } finally {
+    settingsModule.setShared(previous);
+  }
+});

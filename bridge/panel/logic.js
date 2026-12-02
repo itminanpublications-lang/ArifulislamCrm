@@ -31,6 +31,10 @@
   // The bridge's WhatsApp call-permission API (bridge/panel-api.js).
   const CALL_PERMISSION_PATH = '/panel/api/whatsapp/call-permission';
 
+  // The bridge's Meta settings API, for Chatwoot administrators (bridge/panel-settings.js).
+  const SETTINGS_PATH = '/panel/api/settings';
+  const SETTINGS_TEST_CODE = /^[A-Za-z0-9_-]{0,64}$/;
+
   // The bridge's WhatsApp calling API (bridge/panel-calls.js).
   const CALLS_PATH = '/panel/api/whatsapp/calls';
 
@@ -298,6 +302,29 @@
           path: `${CALLS_PATH}/${operation === 'callsReject' ? 'reject' : 'terminate'}`,
           body: { account_id: accountId, conversation_id: idOf('conversation id', a.conversationId), call_id: callId(a.callId) }
         };
+
+      // --- Meta settings (administrators only; the bridge asks Chatwoot who is asking).
+      case 'settingsAccess':
+        return { method: 'GET', path: `${SETTINGS_PATH}/me?account_id=${accountId}` };
+
+      case 'settingsGet':
+        return { method: 'GET', path: `${SETTINGS_PATH}?account_id=${accountId}` };
+
+      case 'settingsSave': {
+        const body = { account_id: accountId };
+        if (typeof a.dryRun === 'boolean') body.dry_run = a.dryRun;
+        if (typeof a.testMode === 'boolean') body.test_mode = a.testMode;
+        if (a.testEventCode !== undefined) {
+          const code = text(a.testEventCode);
+          if (!SETTINGS_TEST_CODE.test(code)) throw new Error('invalid test event code');
+          body.test_event_code = code;
+        }
+        if (Object.keys(body).length === 1) throw new Error('nothing to save');
+        return { method: 'POST', path: SETTINGS_PATH, body };
+      }
+
+      case 'settingsTestPurchase':
+        return { method: 'POST', path: `${SETTINGS_PATH}/test-purchase`, body: { account_id: accountId } };
 
       case 'conversationShow':
         return { method: 'GET', path: `${account}/conversations/${idOf('conversation id', a.conversationId)}` };
@@ -801,6 +828,7 @@
   return {
     CALL_PERMISSION_PATH,
     CALLS_PATH,
+    SETTINGS_PATH,
     CALL_ERROR_CODES,
     parseSse,
     formatTimer,

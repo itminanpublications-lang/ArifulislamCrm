@@ -1,0 +1,60 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Meta settings</title>
+  <link rel="stylesheet" href="settings.css">
+</head>
+<body>
+  <main id="app" class="st-app">
+    <header class="st-top">
+      <h1>Meta settings</h1>
+      <a id="back" class="st-link" href="/app/">Back to the CRM</a>
+    </header>
+
+    <p id="notice" class="st-notice" role="status">Loading…</p>
+
+    <div id="main" hidden>
+      <section class="st-card" aria-labelledby="h-mode">
+        <h2 id="h-mode">Sending mode</h2>
+        <label class="st-check"><input id="dry-run" type="checkbox"><span><b>Dry run</b>: write events to the log only, send nothing to Meta.</span></label>
+        <label class="st-check"><input id="test-mode" type="checkbox"><span><b>Test mode</b>: send events with the test event code (they show in Events Manager > Test events).</span></label>
+        <label class="st-field-label" for="test-code">Test event code</label>
+        <input id="test-code" class="st-input" type="text" autocomplete="off" maxlength="64" placeholder="e.g. TEST12345">
+        <div class="st-row">
+          <button id="save" type="button" class="st-btn primary">Save settings</button>
+        </div>
+        <p id="saved-info" class="st-hint"></p>
+        <p id="meta-info" class="st-hint"></p>
+      </section>
+
+      <section class="st-card" aria-labelledby="h-test">
+        <h2 id="h-test">Send a test Purchase</h2>
+        <p class="st-hint">Sends one test Purchase (sample value 1500 BDT) to Meta with the test event code above. It never counts as a real sale.</p>
+        <div class="st-row">
+          <button id="test-purchase" type="button" class="st-btn">Send test Purchase</button>
+        </div>
+        <p id="test-result" class="st-result" role="status"></p>
+        <pre id="test-response" class="st-pre" hidden></pre>
+      </section>
+
+      <section class="st-card" aria-labelledby="h-events">
+        <h2 id="h-events">Last 20 events</h2>
+        <div class="st-table-wrap">
+          <table class="st-table">
+            <thead><tr><th>Time</th><th>Event</th><th>Stage</th><th>Result</th></tr></thead>
+            <tbody id="events"></tbody>
+          </table>
+        </div>
+        <p id="events-empty" class="st-hint" hidden>No events yet.</p>
+      </section>
+    </div>
+
+    <p id="status" class="st-status" role="status" aria-live="polite"></p>
+  </main>
+
+  <script src="logic.js"></script>
+  <script src="settings.js"></script>
+</body>
+</html>
