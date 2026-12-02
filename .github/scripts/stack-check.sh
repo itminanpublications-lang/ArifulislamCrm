@@ -159,6 +159,9 @@ has 'HTTP/[0-9.]* 308' "$redirect" || fail "/panel does not redirect with 308"
 grep -qi '^location: /panel/' <<<"$redirect" || fail "/panel does not redirect to /panel/"
 
 echo "== 4a. the WhatsApp webhook tee: through the bridge, identical bytes, rails answers =="
+# While the bridge was down, Caddy marked it unhealthy for fail_duration (10 s) and sent webhooks
+# straight to rails. Wait that out, so this POST goes through the bridge again.
+sleep 12
 check_wa_tee "WhatsApp webhook, bridge up"
 health="$(compose exec -T bridge wget -q -O - http://127.0.0.1:3000/healthz)"
 has '"whatsapp_webhook":{"forwarded":1,' "$health" || fail "the POST did not go through the bridge's tee: $(grep -o '"whatsapp_webhook":{[^}]*}' <<<"$health")"

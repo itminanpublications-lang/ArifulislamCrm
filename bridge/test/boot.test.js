@@ -49,6 +49,7 @@ async function boot(extraEnv = {}) {
     FOLLOWUP_STATE_FILE: path.join(dir, 'followups.json'),
     LEDGER_DB_FILE: path.join(dir, 'sales.db'),
     WHATSAPP_CALL_PERMISSION_STATE_FILE: path.join(dir, 'call_permission_requests.json'),
+    WHATSAPP_CALLS_DB_FILE: path.join(dir, 'calls.db'),
     ...extraEnv
   };
 
@@ -459,5 +460,32 @@ test('the WhatsApp webhook route passes through, and answers 502 (never 200) whe
     assert.equal(bridge.child.exitCode, null);
   } finally {
     await bridge.stop();
+  }
+});
+
+test('an unwritable calls database turns calling off and does not stop the bridge', async () => {
+  const blockerDir = fs.mkdtempSync(path.join(os.tmpdir(), 'bridge-calls-blocker-'));
+  const blocker = path.join(blockerDir, 'a-file-not-a-directory');
+  fs.writeFileSync(blocker, 'x');
+  const bridge = await boot({
+    WHATSAPP_CALLS_ENABLED: 'true',
+    WHATSAPP_ACCESS_TOKEN: 'boot-test-whatsapp-token-8888',
+    WHATSAPP_PHONE_NUMBER_ID: '123456789012345',
+    WHATSAPP_APP_SECRET: 'boot-test-app-secret-9999',
+    WHATSAPP_CALLS_DB_FILE: path.join(blocker, 'state', 'calls.db')
+  });
+  try {
+    await bridge.waitFor(isConfigCheck);
+    const line = await bridge.waitFor((entry) => /calls database could not be opened/.test(entry.msg || ''));
+    assert.equal(line.level, 'error');
+    await sleep(300);
+    assert.equal(bridge.child.exitCode, null, `exited. Output:\n${bridge.raw.join('\n')}`);
+    const health = JSON.parse((await bridge.request('GET', '/healthz')).body);
+    assert.equal(health.whatsapp_calls.calling, false);
+    assert.equal((await bridge.request('GET', '/panel/api/whatsapp/calls/config?account_id=1&conversation_id=1')).status, 404);
+    assertNoneLogged(bridge, ['boot-test-app-secret-9999', 'boot-test-whatsapp-token-8888']);
+  } finally {
+    await bridge.stop();
+    fs.rmSync(blockerDir, { recursive: true, force: true });
   }
 });

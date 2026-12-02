@@ -63,17 +63,29 @@ const callsClient = callsConfig.enabled
   })
   : null;
 
-// Calling needs the app secret as well (to verify Meta's `calls` webhooks).
-const callStore = callsConfig.calling
-  ? callsModule.createCalls({
-    file: process.env.WHATSAPP_CALLS_DB_FILE || '/state/calls.db',
-    accountId: cw.ACCOUNT_ID,
-    ringSeconds: callsConfig.ringSeconds,
-    resolveConversation: (waId) => cw.findWhatsappConversation(waId, callsConfig.inboxId),
-    postNote: (conversationId, text) => cw.postPrivateNote(conversationId, text),
-    log
-  })
-  : null;
+// Calling needs the app secret as well (to verify Meta's `calls` webhooks). If the calls
+// database cannot be opened (for example /state is not writable) calling stays off and the
+// bridge keeps running: nothing about calls may stop the webhook receiver.
+let callStore = null;
+if (callsConfig.calling) {
+  try {
+    callStore = callsModule.createCalls({
+      file: process.env.WHATSAPP_CALLS_DB_FILE || '/state/calls.db',
+      accountId: cw.ACCOUNT_ID,
+      ringSeconds: callsConfig.ringSeconds,
+      resolveConversation: (waId) => cw.findWhatsappConversation(waId, callsConfig.inboxId),
+      postNote: (conversationId, text) => cw.postPrivateNote(conversationId, text),
+      log
+    });
+  } catch (err) {
+    callsConfig.calling = false;
+    log('error', {
+      msg: 'calls database could not be opened, so WhatsApp calling stays off',
+      error: err.message,
+      fix: 'make the folder of WHATSAPP_CALLS_DB_FILE (default /state) writable, then recreate the bridge'
+    });
+  }
+}
 
 const callsApi = panelApi.createPanelApi({
   config: callsConfig,
