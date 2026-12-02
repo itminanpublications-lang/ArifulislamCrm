@@ -8,7 +8,8 @@ name: Build Chatwoot image
 #   1. The image is built locally from chatwoot-image/Dockerfile.
 #   2. It is boot-tested as a real container against Postgres (pgvector) and
 #      Redis: LICENSE present, no enterprise/ directory, database prepared,
-#      Rails answers with HTTP 200.
+#      Rails answers with HTTP 200, then our Ruby checks run against it
+#      (chatwoot-image/test/ariful_roles_check.rb).
 #   3. Only that tested image is pushed, tagged <version>-ce.<n> and the git sha.
 #
 # No secret is used: the values below are throw-away CI values.
@@ -25,7 +26,7 @@ env:
   # ghcr.io requires a lowercase image path.
   IMAGE_NAME: itminanpublications-lang/arifulislamcrm-chatwoot
   # Bump the last number whenever the overlay changes what ships.
-  IMAGE_TAG: 4.20.2-ce.1
+  IMAGE_TAG: 4.20.2-ce.2
 
 jobs:
   build:
@@ -135,6 +136,11 @@ jobs:
 
           docker exec cw-boot sh -c 'test ! -e /app/enterprise && test -f /app/LICENSE'
           echo "BOOT TEST PASSED"
+
+      - name: Role overlay checks (Manager, policies, automatic inbox membership)
+        run: |
+          docker cp chatwoot-image/test/ariful_roles_check.rb cw-boot:/tmp/ariful_roles_check.rb
+          docker exec cw-boot bundle exec rails runner /tmp/ariful_roles_check.rb
 
       - name: Container log (on failure)
         if: failure()
