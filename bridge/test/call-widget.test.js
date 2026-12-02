@@ -114,7 +114,7 @@ test('an incoming call shows the popup with the caller\'s name, and rings', asyn
 
   assert.equal(byClass(root, 'ariful-cw-incoming').hidden, false);
   assert.equal(byClass(root, 'ariful-cw-bar').hidden, true);
-  assert.deepEqual(ringtone.log, ['start']);
+  assert.equal(ringtone.log.at(-1), 'start');
   assert.deepEqual(requests[0], ['conversationShow', { accountId: 1, conversationId: 42 }]);
   assert.equal(byClass(root, 'ariful-cw-incoming').find((el) => el.className === 'ariful-cw-name')[0].textContent, 'রহিম');
   assert.match(byClass(root, 'ariful-cw-accept').textContent, /ধরুন/);

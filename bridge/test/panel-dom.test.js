@@ -1331,7 +1331,7 @@ test('a non-WhatsApp conversation never starts the softphone', async () => {
 test('with calling on and a permission: the call button is on, and the old "cannot call yet" sentence is gone', async () => {
   const { panel, softphone, ids } = await readySoftPanel(bridgeView((v) => { v.permission.status = 'permanent'; }));
   assert.equal(ids.box.hidden, false);
-  assert.deepEqual(softphone.log[0], ['connectPanel', { accountId: 1, conversationId: 42 }]);
+  assert.equal(JSON.stringify(softphone.log[0]), JSON.stringify(['connectPanel', { accountId: 1, conversationId: 42 }]));
   assert.equal(ids.start.hidden, false);
   assert.equal(ids.start.disabled, false);
   assert.equal(ids.mute.hidden, true);
@@ -1352,7 +1352,7 @@ test('clicking the call button starts a call for this conversation, with ids onl
   const { softphone, ids } = await readySoftPanel(bridgeView((v) => { v.permission.status = 'temporary'; v.permission.expiresAt = 1800000000; }));
   ids.start.click();
   await settle();
-  assert.deepEqual(softphone.log.at(-1), ['start', { accountId: 1, conversationId: 42 }]);
+  assert.equal(JSON.stringify(softphone.log.at(-1)), JSON.stringify(['start', { accountId: 1, conversationId: 42 }]));
   assert.equal(ids.status.textContent, SOFT_TEXT.phase.dialing);
   assert.equal(ids.start.hidden, true);
   assert.equal(ids.hangup.hidden, false);
