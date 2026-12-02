@@ -1,0 +1,84 @@
+<% content_for(:title) { "Roles" } %>
+
+<%= render "page_header", title: "Roles",
+           description: "A Manager is a Chatwoot Agent with extra access. Administrators keep their Chatwoot role." %>
+
+<div class="space-y-6">
+  <%= render "card", title: "What each role can access" do %>
+    <div class="relative overflow-x-auto">
+      <%= render "table", caption: "What each role can access" do %>
+        <thead>
+          <tr>
+            <th scope="col">Access</th>
+            <th scope="col">Administrator</th>
+            <th scope="col">Manager</th>
+            <th scope="col">Agent</th>
+          </tr>
+        </thead>
+        <tbody>
+          <tr>
+            <td>Permissions sent to the dashboard</td>
+            <% ArifulCrm::RoleMatrix::ROLES.each do |role| %>
+              <td><%= @permissions[role].join(", ") %></td>
+            <% end %>
+          </tr>
+          <% @matrix.each do |row| %>
+            <tr>
+              <td><%= row[:label] %></td>
+              <% ArifulCrm::RoleMatrix::ROLES.each do |role| %>
+                <td>
+                  <% if row[role.to_sym].nil? %>
+                    <%= render "badge", label: "?", tone: :warning %>
+                  <% elsif row[role.to_sym] %>
+                    <%= render "badge", label: "Yes", tone: :success %>
+                  <% else %>
+                    <%= render "badge", label: "No", tone: :neutral %>
+                  <% end %>
+                </td>
+              <% end %>
+            </tr>
+          <% end %>
+        </tbody>
+      <% end %>
+    </div>
+  <% end %>
+
+  <% @accounts.each do |account| %>
+    <%= render "card", title: "#{account.name} (account #{account.id})", count: account.account_users.size do %>
+      <div class="relative overflow-x-auto">
+        <%= render "table", caption: "Users of #{account.name}" do %>
+          <thead>
+            <tr>
+              <th scope="col">Name</th>
+              <th scope="col">Email</th>
+              <th scope="col">Level</th>
+              <th scope="col">Change</th>
+            </tr>
+          </thead>
+          <tbody>
+            <% account.account_users.sort_by(&:id).each do |account_user| %>
+              <% level = ArifulCrm::Roles.level_of(account_user) %>
+              <tr>
+                <td><%= account_user.user.name %></td>
+                <td><%= account_user.user.email %></td>
+                <td><%= render "badge", label: level.capitalize %></td>
+                <td>
+                  <% if level == "administrator" %>
+                    <span class="text-body-main text-n-slate-11">Native role</span>
+                  <% else %>
+                    <%= form_with url: super_admin_ariful_roles_path, method: :post, local: true, class: "flex items-center gap-2" do |f| %>
+                      <%= hidden_field_tag :account_id, account.id, id: nil %>
+                      <%= hidden_field_tag :user_id, account_user.user_id, id: nil %>
+                      <%= select_tag :level, options_for_select([["Agent", "agent"], ["Manager", "manager"]], level), class: ui(:select), id: nil %>
+                      <%= render "button", label: "Save", variant: :secondary, submit: f %>
+                    <% end %>
+                  <% end %>
+                </td>
+              </tr>
+            <% end %>
+          </tbody>
+        <% end %>
+      </div>
+    <% end %>
+  <% end %>
+</div>

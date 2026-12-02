@@ -11,6 +11,7 @@ module ArifulCrm
       prepend_once(ContactPolicy, ArifulCrm::PolicyExtensions::ContactAccess)
       prepend_once(ArticlePolicy, ArifulCrm::PolicyExtensions::ArticleAccess)
       prepend_once(CategoryPolicy, ArifulCrm::PolicyExtensions::CategoryAccess)
+      prepend_once(SuperAdmin::NavigationHelper, ArifulCrm::SuperAdminNavigation)
     end
 
     def prepend_once(klass, mod)

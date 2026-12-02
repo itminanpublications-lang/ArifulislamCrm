@@ -20,4 +20,4 @@ COPY overlay/ /app/
 RUN test -f /app/LICENSE && test ! -e /app/enterprise
 
 # Our own Ruby must at least parse; the CI boot test then loads it for real.
-RUN for f in /app/config/initializers/ariful_crm.rb /app/lib/ariful_crm/*.rb; do ruby -c "$f" > /dev/null || exit 1; done
+RUN for f in /app/config/initializers/ariful_crm.rb /app/lib/ariful_crm/*.rb /app/app/controllers/super_admin/ariful_*.rb; do ruby -c "$f" > /dev/null || exit 1; done

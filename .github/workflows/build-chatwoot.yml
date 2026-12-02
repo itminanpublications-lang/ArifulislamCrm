@@ -26,7 +26,7 @@ env:
   # ghcr.io requires a lowercase image path.
   IMAGE_NAME: itminanpublications-lang/arifulislamcrm-chatwoot
   # Bump the last number whenever the overlay changes what ships.
-  IMAGE_TAG: 4.20.2-ce.2
+  IMAGE_TAG: 4.20.2-ce.3
 
 jobs:
   build:
@@ -141,6 +141,11 @@ jobs:
         run: |
           docker cp chatwoot-image/test/ariful_roles_check.rb cw-boot:/tmp/ariful_roles_check.rb
           docker exec cw-boot bundle exec rails runner /tmp/ariful_roles_check.rb
+
+      - name: Super Admin checks (Roles page, Login button, Login log)
+        run: |
+          docker cp chatwoot-image/test/ariful_super_admin_check.rb cw-boot:/tmp/ariful_super_admin_check.rb
+          docker exec cw-boot bundle exec rails runner /tmp/ariful_super_admin_check.rb
 
       - name: Container log (on failure)
         if: failure()

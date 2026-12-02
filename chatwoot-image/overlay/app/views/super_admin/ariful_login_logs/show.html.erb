@@ -1,0 +1,35 @@
+<% content_for(:title) { "Login log" } %>
+
+<%= render "page_header", title: "Login log",
+           description: "The last 200 times a Super Admin used Login on an account row." %>
+
+<%= render "card", title: "Logins", count: @rows.size do %>
+  <% if @rows.empty? %>
+    <p class="p-4 text-body-main text-n-slate-11">Nobody has used Login yet.</p>
+  <% else %>
+    <div class="relative overflow-x-auto">
+      <%= render "table", caption: "Login log" do %>
+        <thead>
+          <tr>
+            <th scope="col">When</th>
+            <th scope="col">Super Admin</th>
+            <th scope="col">Logged in as</th>
+            <th scope="col">Account</th>
+            <th scope="col">IP</th>
+          </tr>
+        </thead>
+        <tbody>
+          <% @rows.each do |row| %>
+            <tr>
+              <td class="tabular-nums"><%= row[:at]&.utc&.strftime("%Y-%m-%d %H:%M:%S UTC") %></td>
+              <td><%= row[:super_admin] %></td>
+              <td><%= row[:as_user] %></td>
+              <td><%= row[:account_name] %> (<%= row[:account_id] %>)</td>
+              <td><%= row[:ip] %></td>
+            </tr>
+          <% end %>
+        </tbody>
+      <% end %>
+    </div>
+  <% end %>
+<% end %>

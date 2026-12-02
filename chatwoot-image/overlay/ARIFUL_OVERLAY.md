@@ -16,3 +16,14 @@ Stage B1 (this overlay):
 - `lib/ariful_crm/extensions.rb`: the list of prepends.
 
 No core file is edited and there is no database migration. See `docs/manager-role.md`.
+
+Stage B2 + C (Super Admin), all under `app/` and `lib/` of the overlay:
+- `app/controllers/super_admin/ariful_roles_controller.rb` + `app/views/super_admin/ariful_roles/`:
+  the Roles page (levels per user, Agent <-> Manager, read-only access matrix).
+- `app/controllers/super_admin/ariful_login_logs_controller.rb` + view: the Login log.
+- `app/controllers/super_admin/ariful_account_logins_controller.rb`: the Login button's action.
+- `app/views/super_admin/accounts/_collection.html.erb`: a copy of Chatwoot's partial with
+  one added button on account rows.
+- `lib/ariful_crm/{super_admin_only,role_matrix,account_login,super_admin_navigation}.rb`.
+- `config/initializers/ariful_crm.rb` also adds the four routes (prepended, before Chatwoot's own).
+See `docs/super-admin-roles-and-login.md`.
