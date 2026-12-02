@@ -126,8 +126,8 @@ jobs:
 
           curl -s --max-time 10 http://127.0.0.1:3000/api
           echo
-          login="$(curl -s -o /dev/null -w '%{http_code}' --max-time 20 http://127.0.0.1:3000/app/login || true)"
-          echo "GET /app/login -> $login"
+          login="$(curl -sL -o /dev/null -w '%{http_code}' --max-time 30 http://127.0.0.1:3000/app/login || true)"
+          echo "GET /app/login (following the redirect to onboarding on an empty database) -> $login"
           if [ "$login" != "200" ]; then
             docker logs cw-boot 2>&1 | tail -80
             exit 1
