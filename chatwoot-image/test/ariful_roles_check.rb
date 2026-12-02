@@ -192,7 +192,7 @@ end
 
 check('an existing membership is never duplicated') do
   count = InboxMember.where(inbox_id: inbox.id, user_id: agent.id).count
-  ArifulCrm::AutoInboxMembership.ensure_member(inbox, agent.id)
+  ArifulCrm::AutoInboxMembership.ensure_member(inbox.id, agent.id)
   count == 1 && InboxMember.where(inbox_id: inbox.id, user_id: agent.id).count == 1
 end
 
@@ -203,11 +203,13 @@ check('ARIFUL_AUTO_INBOX_MEMBERSHIP=false turns it off, and a later sync catches
     quiet = new_user('Quiet Agent')
     join(account, quiet, :agent)
     off_inbox = make_inbox(account, 'Inbox while off')
-    stayed_out = !member?(inbox, quiet) && !member?(off_inbox, agent)
+    off = { quiet_in_first: member?(inbox, quiet), agent_in_off_inbox: member?(off_inbox, agent), enabled: ArifulCrm::AutoInboxMembership.enabled? }
     ENV['ARIFUL_AUTO_INBOX_MEMBERSHIP'] = 'true'
-    caught_up = ArifulCrm::AutoInboxMembership.sync_account!(account).positive? &&
-                member?(inbox, quiet) && member?(off_inbox, agent)
-    stayed_out && caught_up
+    created = ArifulCrm::AutoInboxMembership.sync_account!(account)
+    on = { created: created, quiet_in_first: member?(inbox, quiet), agent_in_off_inbox: member?(off_inbox, agent), enabled: ArifulCrm::AutoInboxMembership.enabled? }
+    ok = !off[:quiet_in_first] && !off[:agent_in_off_inbox] && !off[:enabled] && created.positive? && on[:quiet_in_first] && on[:agent_in_off_inbox]
+    puts "    while off: #{off.inspect}; after sync: #{on.inspect}" unless ok
+    ok
   ensure
     previous.nil? ? ENV.delete('ARIFUL_AUTO_INBOX_MEMBERSHIP') : ENV['ARIFUL_AUTO_INBOX_MEMBERSHIP'] = previous
   end

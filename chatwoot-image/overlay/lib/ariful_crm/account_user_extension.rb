@@ -34,7 +34,9 @@ module ArifulCrm
     end
 
     def ariful_forget_level
-      ArifulCrm::Roles.clear_level!(account, user_id) if account
+      # read the account again: this object may hold a copy from before the level was set
+      fresh = Account.find_by(id: account_id)
+      ArifulCrm::Roles.clear_level!(fresh, user_id) if fresh
     rescue StandardError => e
       Rails.logger.error("[ariful_crm] forget level failed: #{e.class}: #{e.message}")
     end
