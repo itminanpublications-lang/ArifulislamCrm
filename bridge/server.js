@@ -39,6 +39,10 @@ const SECRET = process.env.CHATWOOT_WEBHOOK_SECRET || '';
 const MAX_AGE = Number(process.env.SIGNATURE_MAX_AGE_SECONDS || 300);
 // DRY_RUN and TEST_MODE can be changed from the Settings page while running (settings.js).
 const settingsStore = require('./settings');
+// The logo and favicon uploaded on the Settings page (brand.js); served to everyone, uploaded by administrators.
+const brandLib = require('./brand');
+const brandStore = brandLib.getShared();
+const brandPublic = brandLib.createPublicHandler(brandStore);
 const isDryRun = () => settingsStore.getShared().current().dryRun;
 const MAX_BODY_BYTES = 1024 * 1024;
 
@@ -101,6 +105,7 @@ const callsApi = panelApi.createPanelApi({
   calls: callStore,
   // the Meta settings page, for Chatwoot administrators (panel-settings.js)
   adminSettings: { store: settingsStore.getShared(), capi },
+  brand: brandStore,
   log
 });
 
@@ -242,6 +247,13 @@ const server = http.createServer(async (req, res) => {
   // our own handling happens afterwards (see webhook-tee.js). Caddy sends only POSTs here.
   if (webhookTee.handles(req.url)) {
     webhookTee.handle(req, res);
+    return;
+  }
+
+  // The logo and icons Chatwoot asks for (Caddy rewrites them to /panel/brand/public/..., docs/logo.md):
+  // public, no login.
+  if (brandPublic.handles(req.url)) {
+    brandPublic.handle(req, res);
     return;
   }
 

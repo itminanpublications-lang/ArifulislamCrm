@@ -310,7 +310,8 @@ services:
     # There is no Caddyfile on disk (Docker Manager cannot mount one), so the
     # command writes it and then starts Caddy. This replaces:
     #   caddy reverse-proxy --from crm.itminanpublications.com --to rails:3000
-    # Routing: /panel/* -> the bridge (port 3000); /report/* -> the sales report
+    # Routing: the ten logo/icon paths -> the bridge (rewritten to /panel/brand/public/...,
+    # see docs/logo.md); /panel/* -> the bridge (port 3000); /report/* -> the sales report
     # (bridge port 3100, the /report prefix is stripped, it has its own login);
     # everything else (including the WebSocket at /cable) -> Chatwoot, as before.
     # Change the domain on the first Caddyfile line if yours differs. Do not put
@@ -341,6 +342,17 @@ services:
                     max_fails 1
                     fail_duration 10s
                 }
+            }
+
+            # The logo and icons Chatwoot asks for at fixed paths. They are answered by the
+            # bridge (uploaded on /panel/settings, or the default file inside the image), so a
+            # new logo needs no rebuild. Public, no login: the login page needs them. Only
+            # these exact paths are rewritten; nothing else changes. If the bridge is down these
+            # pictures answer 502 (the CRM itself keeps working), like /panel/.
+            @brand_files path /brand-assets/logo.svg /brand-assets/logo_dark.svg /brand-assets/logo_thumbnail.svg /favicon.ico /favicon-16x16.png /favicon-32x32.png /favicon-96x96.png /apple-touch-icon.png /android-icon-192x192.png /favicon-512x512.png
+            handle @brand_files {
+                rewrite * /panel/brand/public{path}
+                reverse_proxy bridge:3000
             }
 
             handle /panel/* {

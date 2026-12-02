@@ -30,6 +30,7 @@ const { toWaId, publicStatus } = require('./whatsapp');
 const { keyFor } = require('./call-requests');
 const { createCallRoutes } = require('./panel-calls');
 const { createSettingsRoutes } = require('./panel-settings');
+const { createBrandRoutes } = require('./panel-brand');
 
 const PATH = '/panel/api/whatsapp/call-permission';
 const PREFIX = '/panel/api/';
@@ -168,7 +169,7 @@ function readJsonBody(req, maxBytes = MAX_BODY_BYTES) {
   });
 }
 
-function createPanelApi({ config, client, chatwoot, requests, agentLimiter, log, now = () => Date.now(), calls = null, adminSettings = null }) {
+function createPanelApi({ config, client, chatwoot, requests, agentLimiter, log, now = () => Date.now(), calls = null, adminSettings = null, brand = null }) {
   const logger = log || (() => {});
 
   function send(res, status, body, extraHeaders = {}) {
@@ -199,6 +200,11 @@ function createPanelApi({ config, client, chatwoot, requests, agentLimiter, log,
       chatwoot, store: adminSettings.store, capi: adminSettings.capi, sendEvent: adminSettings.sendEvent, send, fail, log: logger, now,
       deps: { readSession, isSameOrigin, readJsonBody, toPositiveInt }
     })
+    : null;
+
+  // The logo and favicon upload API under /panel/api/brand, for Chatwoot administrators only (null unless given).
+  const brandRoutes = brand
+    ? createBrandRoutes({ chatwoot, brand, send, fail, log: logger, deps: { readSession, isSameOrigin, readJsonBody, toPositiveInt } })
     : null;
 
   // Decides whether a request may be sent now, from Meta's answer (if we have
@@ -268,6 +274,7 @@ function createPanelApi({ config, client, chatwoot, requests, agentLimiter, log,
     const url = new URL(req.url, 'http://bridge');
     if (callRoutes && callRoutes.handles(url.pathname)) return callRoutes.handle(req, res, url);
     if (settingsRoutes && settingsRoutes.handles(url.pathname)) return settingsRoutes.handle(req, res, url);
+    if (brandRoutes && brandRoutes.handles(url.pathname)) return brandRoutes.handle(req, res, url);
     if (url.pathname !== PATH) return fail(res, 404, 'not_found');
 
     if (req.method !== 'GET' && req.method !== 'POST') {

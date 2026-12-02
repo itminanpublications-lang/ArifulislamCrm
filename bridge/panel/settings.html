@@ -39,6 +39,58 @@
         <pre id="test-response" class="st-pre" hidden></pre>
       </section>
 
+      <section id="brand-card" class="st-card" aria-labelledby="h-brand" hidden>
+        <h2 id="h-brand">Logo and favicon</h2>
+        <p class="st-hint">Used on the login page, the CRM and Super Admin. After saving, refresh the CRM tab (browsers may keep a favicon for a while). Anyone who is not an administrator never sees this part.</p>
+
+        <div class="st-brand">
+          <h3>Logo</h3>
+          <div class="st-preview"><img id="logo-img" alt="Current logo"></div>
+          <label class="st-field-label" for="logo-file">PNG, SVG or WebP, up to 1 MB</label>
+          <input id="logo-file" class="st-input" type="file" accept="image/png,image/svg+xml,image/webp,.png,.svg,.webp">
+          <div class="st-row">
+            <button id="logo-save" type="button" class="st-btn primary">Upload logo</button>
+            <button id="logo-reset" type="button" class="st-btn">Reset to default</button>
+          </div>
+          <p id="logo-info" class="st-hint"></p>
+        </div>
+
+        <div class="st-brand">
+          <h3>Dark mode logo (optional)</h3>
+          <div class="st-preview dark"><img id="dark-img" alt="Current dark mode logo"></div>
+          <label class="st-field-label" for="dark-file">PNG, SVG or WebP, up to 1 MB</label>
+          <input id="dark-file" class="st-input" type="file" accept="image/png,image/svg+xml,image/webp,.png,.svg,.webp">
+          <div class="st-row">
+            <button id="dark-save" type="button" class="st-btn primary">Upload dark logo</button>
+            <button id="dark-reset" type="button" class="st-btn">Reset to default</button>
+          </div>
+          <p id="dark-info" class="st-hint"></p>
+        </div>
+
+        <div class="st-brand">
+          <h3>Favicon (browser tab icon)</h3>
+          <div class="st-preview small"><img id="fav-img" alt="Current favicon"></div>
+          <label class="st-field-label" for="fav-file">Square PNG, ICO or SVG, up to 256 KB (512 x 512 or bigger is best)</label>
+          <input id="fav-file" class="st-input" type="file" accept="image/png,image/svg+xml,image/x-icon,image/vnd.microsoft.icon,.png,.svg,.ico">
+          <div class="st-row">
+            <button id="fav-save" type="button" class="st-btn primary">Upload favicon</button>
+            <button id="fav-reset" type="button" class="st-btn">Reset to default</button>
+          </div>
+          <p id="fav-info" class="st-hint"></p>
+        </div>
+
+        <p id="brand-status" class="st-status" role="status" aria-live="polite"></p>
+
+        <h3>Last 20 changes</h3>
+        <div class="st-table-wrap">
+          <table class="st-table">
+            <thead><tr><th>Time</th><th>Who</th><th>What</th><th>File</th></tr></thead>
+            <tbody id="brand-audit"></tbody>
+          </table>
+        </div>
+        <p id="brand-audit-empty" class="st-hint" hidden>No changes yet.</p>
+      </section>
+
       <section class="st-card" aria-labelledby="h-events">
         <h2 id="h-events">Last 20 events</h2>
         <div class="st-table-wrap">
@@ -56,5 +108,6 @@
 
   <script src="logic.js"></script>
   <script src="settings.js"></script>
+  <script src="brand-ui.js"></script>
 </body>
 </html>

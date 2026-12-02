@@ -35,6 +35,10 @@
   const SETTINGS_PATH = '/panel/api/settings';
   const SETTINGS_TEST_CODE = /^[A-Za-z0-9_-]{0,64}$/;
 
+  // The bridge's logo / favicon upload API, for Chatwoot administrators (bridge/panel-brand.js).
+  const BRAND_PATH = '/panel/api/brand';
+  const BRAND_SLOTS = ['logo', 'logo_dark', 'favicon'];
+
   // The bridge's WhatsApp calling API (bridge/panel-calls.js).
   const CALLS_PATH = '/panel/api/whatsapp/calls';
 
@@ -325,6 +329,27 @@
 
       case 'settingsTestPurchase':
         return { method: 'POST', path: `${SETTINGS_PATH}/test-purchase`, body: { account_id: accountId } };
+
+      // --- Logo and favicon upload (administrators only).
+      case 'brandGet':
+        return { method: 'GET', path: `${BRAND_PATH}?account_id=${accountId}` };
+
+      case 'brandLogo': {
+        if (a.slot !== 'logo' && a.slot !== 'logo_dark') throw new Error('invalid logo slot');
+        if (typeof a.data !== 'string' || !a.data) throw new Error('no file');
+        return { method: 'POST', path: `${BRAND_PATH}/logo`, body: { account_id: accountId, slot: a.slot, data: a.data } };
+      }
+
+      case 'brandFavicon': {
+        if (!a.sizes || typeof a.sizes !== 'object') throw new Error('no icon sizes');
+        const body = { account_id: accountId, sizes: a.sizes };
+        if (a.original) body.original = { kind: a.original.kind, data: a.original.data };
+        return { method: 'POST', path: `${BRAND_PATH}/favicon`, body };
+      }
+
+      case 'brandReset':
+        if (!BRAND_SLOTS.includes(a.slot)) throw new Error('invalid slot');
+        return { method: 'POST', path: `${BRAND_PATH}/reset`, body: { account_id: accountId, slot: a.slot } };
 
       case 'conversationShow':
         return { method: 'GET', path: `${account}/conversations/${idOf('conversation id', a.conversationId)}` };

@@ -72,12 +72,12 @@ test('settings.js builds the page with textContent only and fetches only paths b
   for (const call of js.match(/fetch\([^)]*\)/g) || []) assert.match(call, /^fetch\(request\.path\b/);
 });
 
-test('settings.html: no inline script, style or handler, loads only logic.js and settings.js, and every looked-up id exists', () => {
+test('settings.html: no inline script, style or handler, loads only logic.js, settings.js and brand-ui.js, and every looked-up id exists', () => {
   const html = read('settings.html');
   assert.doesNotMatch(html, /<style\b|\sstyle\s*=|\son[a-z]+\s*=|javascript:|<iframe|<form\b/i);
   assert.doesNotMatch(html, /(src|href)\s*=\s*["'](https?:)?\/\//i);
-  assert.deepEqual([...html.matchAll(/<script\b[^>]*\bsrc\s*=\s*["']([^"']+)["']/gi)].map((m) => m[1]), ['logic.js', 'settings.js']);
-  assert.equal((html.match(/<script\b/gi) || []).length, 2);
+  assert.deepEqual([...html.matchAll(/<script\b[^>]*\bsrc\s*=\s*["']([^"']+)["']/gi)].map((m) => m[1]), ['logic.js', 'settings.js', 'brand-ui.js']);
+  assert.equal((html.match(/<script\b/gi) || []).length, 3);
   const ids = new Set([...html.matchAll(/\sid="([\w-]+)"/g)].map((m) => m[1]));
   for (const [, id] of stripComments(read('settings.js')).matchAll(/\$\('([\w-]+)'\)/g)) assert.ok(ids.has(id), `settings.js looks up #${id}`);
   assert.doesNotMatch(read('settings.css').replace(/\/\*[\s\S]*?\*\//g, ''), /url\(|@import/i);

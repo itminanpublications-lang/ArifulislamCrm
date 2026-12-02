@@ -211,6 +211,42 @@ expect_eq "GET /reportx goes to rails" "$(curlc "$BASE/reportx")" "RAILS GET /re
 expect_eq "GET / still goes to rails" "$(curlc "$BASE/")" "RAILS GET /"
 expect_eq "GET /panel/ still goes to the bridge" "$(curlc -o /dev/null -w '%{http_code}' "$BASE/panel/")" "200"
 
+echo "== 4c. the logo and icons: Caddy rewrites Chatwoot's fixed paths to the bridge =="
+# Nothing is uploaded in this stack, so the bridge answers with the default files shipped in its image.
+# Each path must be 200 with the right content type, an ETag, and the very bytes of the default file, and
+# it must come from the bridge (the fake rails would answer "RAILS GET ...").
+check_brand() {
+  local urlpath="$1" type="$2" headers etag
+  headers="$(curlc -D - -o "$WORK/brand-body" "$BASE$urlpath")"
+  has 'HTTP/[0-9.]* 200' "$headers" || fail "$urlpath is not 200: $(head -1 <<<"$headers")"
+  grep -qi "^content-type: ${type}" <<<"$headers" || fail "$urlpath has the wrong content type, wanted $type: $(grep -i "^content-type" <<<"$headers")"
+  grep -qi '^etag: "' <<<"$headers" || fail "$urlpath has no ETag"
+  grep -qi '^x-content-type-options: nosniff' <<<"$headers" || fail "$urlpath has no nosniff"
+  [ -s "$WORK/brand-body" ] || fail "$urlpath answered an empty body"
+  if head -c 5 "$WORK/brand-body" | grep -q '^RAILS'; then fail "$urlpath came from rails, not the bridge"; fi
+  cmp -s "$WORK/brand-body" "bridge/panel/brand-defaults/${urlpath#/}" || fail "$urlpath is not the default file of the image"
+  etag="$(grep -i '^etag:' <<<"$headers" | sed 's/^[Ee][Tt][Aa][Gg]: *//' | tr -d '\r')"
+  expect_eq "$urlpath with If-None-Match" "$(curlc -o /dev/null -w '%{http_code}' -H "If-None-Match: $etag" "$BASE$urlpath")" "304"
+  echo "ok $urlpath ($type)"
+}
+check_brand /brand-assets/logo.svg 'image/svg+xml'
+check_brand /brand-assets/logo_dark.svg 'image/svg+xml'
+check_brand /brand-assets/logo_thumbnail.svg 'image/svg+xml'
+check_brand /favicon.ico 'image/x-icon'
+check_brand /favicon-16x16.png 'image/png'
+check_brand /favicon-32x32.png 'image/png'
+check_brand /favicon-96x96.png 'image/png'
+check_brand /apple-touch-icon.png 'image/png'
+check_brand /android-icon-192x192.png 'image/png'
+check_brand /favicon-512x512.png 'image/png'
+# Only those exact paths are rewritten; the rest of the site is untouched.
+expect_eq "another /brand-assets file goes to rails" "$(curlc "$BASE/brand-assets/other.svg")" "RAILS GET /brand-assets/other.svg"
+expect_eq "/favicon.png goes to rails" "$(curlc "$BASE/favicon.png")" "RAILS GET /favicon.png"
+expect_eq "a query string still reaches the right file" "$(curlc -o /dev/null -w '%{http_code}' "$BASE/favicon.ico?v=1")" "200"
+expect_eq "POST to a logo path is refused by the bridge" "$(curlc -X POST -d x -o /dev/null -w '%{http_code}' "$BASE/favicon.ico")" "405"
+expect_eq "the upload API refuses a request without a session" "$(curlc -o /dev/null -w '%{http_code}' "$BASE/panel/api/brand?account_id=1")" "401"
+expect_eq "the settings page is served" "$(curlc -o /dev/null -w '%{http_code}' "$BASE/panel/brand-ui.js")" "200"
+
 echo "== 5. path tricks do not expose the bridge =="
 for trick in '/panel/../healthz' '/panel/%2e%2e/healthz' '/panel/..%2fhealthz' '/panel/../webhook' '/panel/../server.js' '/report/../healthz' '/report/%2e%2e/healthz' '/report/..%2fwebhook'; do
   out="$(curlc --path-as-is "$BASE$trick")"

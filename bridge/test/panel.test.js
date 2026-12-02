@@ -65,13 +65,16 @@ test('GET /panel/ serves the placeholder page with the security headers', async 
 
 test('the CSP allows nothing from a third party', () => {
   // Only 'self', 'none' and nothing else: no host names, no wildcards, no unsafe-*.
+  // The one extra is blob: for img-src, so the Settings page can preview a picture before upload.
   for (const directive of panel.CSP.split(';').map((d) => d.trim())) {
-    const sources = directive.split(/\s+/).slice(1);
+    const [name, ...sources] = directive.split(/\s+/);
     for (const source of sources) {
-      assert.ok(["'self'", "'none'"].includes(source), `unexpected CSP source: ${source}`);
+      const allowed = name === 'img-src' ? ["'self'", 'blob:'] : ["'self'", "'none'"];
+      assert.ok(allowed.includes(source), `unexpected CSP source: ${name} ${source}`);
     }
   }
   assert.doesNotMatch(panel.CSP, /unsafe-|\*|https?:|data:/);
+  assert.match(panel.CSP, /img-src 'self' blob:(;|$)/);
 });
 
 test('HEAD /panel/ returns the headers and no body', async () => {

@@ -28,6 +28,8 @@ const PREFIX = '/panel/';
 // origin. The other directives are the ones default-src does not cover.
 const CSP = [
   "default-src 'self'",
+  // a picture chosen on the Settings page is previewed from a blob: URL before it is uploaded
+  "img-src 'self' blob:",
   "base-uri 'none'",
   "form-action 'none'",
   "object-src 'none'",

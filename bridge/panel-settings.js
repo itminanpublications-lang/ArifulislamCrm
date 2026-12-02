@@ -12,6 +12,8 @@
 // An agent (or a Manager, who is an agent in Chatwoot's own roles) gets 404, as if the page did not
 // exist. No session at all gets 401. No token, secret or dataset id is ever returned.
 
+const { createAdminGuard } = require('./panel-admin');
+
 const PREFIX = '/panel/api/settings';
 const TEST_VALUE = 1500;
 const TEST_MIN_INTERVAL_MS = 3000;
@@ -21,44 +23,12 @@ function handles(pathname) {
 }
 
 function createSettingsRoutes({ chatwoot, store, capi, sendEvent, send, fail, log, now = () => Date.now(), deps }) {
-  const { readSession, isSameOrigin, readJsonBody, toPositiveInt } = deps;
+  const { readJsonBody } = deps;
   const sendToMeta = sendEvent || capi.send;
   let testing = false;
   let lastTestAt = 0;
 
-  // Returns { session } for an administrator, or answers the request and returns null.
-  async function admin(req, res, accountIdValue) {
-    if (!isSameOrigin(req.headers)) {
-      fail(res, 403, 'cross_origin');
-      return null;
-    }
-    const session = readSession(req.headers);
-    if (!session) {
-      fail(res, 401, 'no_session');
-      return null;
-    }
-    if (toPositiveInt(accountIdValue) !== chatwoot.ACCOUNT_ID) {
-      fail(res, 400, 'wrong_account');
-      return null;
-    }
-
-    const answer = await chatwoot.getProfileAsAgent(session);
-    if (answer.status === 401 || answer.status === 403) {
-      fail(res, 401, 'session_rejected');
-      return null;
-    }
-    if (answer.status !== 200 || !answer.body || typeof answer.body !== 'object') {
-      fail(res, 502, 'chatwoot_unreachable');
-      return null;
-    }
-    const accounts = Array.isArray(answer.body.accounts) ? answer.body.accounts : [];
-    const mine = accounts.find((account) => account && toPositiveInt(account.id) === chatwoot.ACCOUNT_ID);
-    if (!mine || mine.role !== 'administrator') {
-      fail(res, 404, 'not_found');
-      return null;
-    }
-    return { session };
-  }
+  const admin = createAdminGuard({ chatwoot, fail, deps });
 
   function hasDataset() {
     return Boolean(capi.datasets.default) || Object.keys(capi.datasets.byInboxId || {}).length > 0;

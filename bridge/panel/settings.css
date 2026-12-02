@@ -59,3 +59,13 @@ h2 { margin: 0 0 10px; font-size: 16px; }
 .st-mode.failed { background: var(--error); }
 .st-mode.dry_run { background: #9a5b00; }
 .st-mode.test { background: var(--primary); }
+
+/* --- logo and favicon --- */
+
+h3 { margin: 14px 0 6px; font-size: 14px; }
+.st-brand { padding: 10px 0; border-top: 1px solid var(--line); }
+.st-brand h3 { margin-top: 0; }
+.st-preview { display: flex; align-items: center; justify-content: center; min-height: 90px; padding: 10px; border: 1px dashed var(--line); border-radius: 8px; background: #ffffff; }
+.st-preview.dark { background: #1f2933; }
+.st-preview img { display: block; max-width: 100%; max-height: 80px; }
+.st-preview.small img { width: 64px; height: 64px; }
