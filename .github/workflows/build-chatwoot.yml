@@ -1,0 +1,172 @@
+name: Build Chatwoot image
+
+# Our own Chatwoot image (community edition + an overlay folder), pushed to
+# GitHub Container Registry so a host that can only pull pre-built images
+# (Hostinger Docker Manager) can run it.
+#
+# Order of events:
+#   1. The image is built locally from chatwoot-image/Dockerfile.
+#   2. It is boot-tested as a real container against Postgres (pgvector) and
+#      Redis: LICENSE present, no enterprise/ directory, database prepared,
+#      Rails answers with HTTP 200.
+#   3. Only that tested image is pushed, tagged <version>-ce.<n> and the git sha.
+#
+# No secret is used: the values below are throw-away CI values.
+on:
+  push:
+    branches: [main]
+    paths:
+      - 'chatwoot-image/**'
+      - '.github/workflows/build-chatwoot.yml'
+  workflow_dispatch:
+
+env:
+  REGISTRY: ghcr.io
+  # ghcr.io requires a lowercase image path.
+  IMAGE_NAME: itminanpublications-lang/arifulislamcrm-chatwoot
+  # Bump the last number whenever the overlay changes what ships.
+  IMAGE_TAG: 4.20.2-ce.1
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    permissions:
+      contents: read
+      packages: write
+
+    services:
+      postgres:
+        image: pgvector/pgvector:pg16
+        env:
+          POSTGRES_DB: chatwoot
+          POSTGRES_USER: postgres
+          POSTGRES_PASSWORD: ci-only-password
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U postgres"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 12
+      redis:
+        image: redis:alpine
+        ports:
+          - 6379:6379
+        options: >-
+          --health-cmd "redis-cli ping"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 12
+
+    steps:
+      - name: Check out
+        uses: actions/checkout@v4
+
+      - name: Set up Buildx
+        uses: docker/setup-buildx-action@v3
+
+      - name: Build the image (local, not pushed yet)
+        uses: docker/build-push-action@v6
+        with:
+          context: ./chatwoot-image
+          file: ./chatwoot-image/Dockerfile
+          platforms: linux/amd64
+          load: true
+          push: false
+          provenance: false
+          tags: arifulislamcrm-chatwoot:test
+
+      - name: Files in the image (LICENSE kept, no enterprise/)
+        run: |
+          docker run --rm --entrypoint sh arifulislamcrm-chatwoot:test -c '
+            set -e
+            test -f /app/LICENSE && echo "LICENSE present"
+            head -3 /app/LICENSE
+            if [ -e /app/enterprise ]; then echo "enterprise/ is inside the image"; exit 1; fi
+            echo "no enterprise/ directory"
+            test -f /app/ARIFUL_OVERLAY.md && echo "overlay marker present"
+            ls /app/app/javascript >/dev/null && echo "frontend sources present"
+          '
+
+      - name: Boot test, step 1 - prepare the database
+        run: |
+          docker run --rm --network host \
+            -e RAILS_ENV=production -e NODE_ENV=production -e INSTALLATION_ENV=docker \
+            -e SECRET_KEY_BASE=ci-only-secret-key-base-0123456789abcdef0123456789abcdef0123456789abcdef \
+            -e FRONTEND_URL=http://localhost:3000 \
+            -e POSTGRES_HOST=127.0.0.1 -e POSTGRES_PORT=5432 -e POSTGRES_DATABASE=chatwoot \
+            -e POSTGRES_USERNAME=postgres -e POSTGRES_PASSWORD=ci-only-password \
+            -e REDIS_URL=redis://127.0.0.1:6379 \
+            arifulislamcrm-chatwoot:test bundle exec rails db:chatwoot_prepare
+
+      - name: Boot test, step 2 - start Rails and ask it
+        run: |
+          docker run -d --name cw-boot --network host \
+            -e RAILS_ENV=production -e NODE_ENV=production -e INSTALLATION_ENV=docker \
+            -e SECRET_KEY_BASE=ci-only-secret-key-base-0123456789abcdef0123456789abcdef0123456789abcdef \
+            -e FRONTEND_URL=http://localhost:3000 \
+            -e POSTGRES_HOST=127.0.0.1 -e POSTGRES_PORT=5432 -e POSTGRES_DATABASE=chatwoot \
+            -e POSTGRES_USERNAME=postgres -e POSTGRES_PASSWORD=ci-only-password \
+            -e REDIS_URL=redis://127.0.0.1:6379 \
+            arifulislamcrm-chatwoot:test bundle exec rails s -p 3000 -b 0.0.0.0
+
+          code=000
+          for i in $(seq 1 60); do
+            code="$(curl -s -o /dev/null -w '%{http_code}' --max-time 5 http://127.0.0.1:3000/api || true)"
+            [ "$code" = "200" ] && break
+            sleep 3
+          done
+          echo "GET /api -> $code"
+          if [ "$code" != "200" ]; then
+            echo "Rails did not answer 200 on /api"
+            docker logs cw-boot 2>&1 | tail -80
+            exit 1
+          fi
+
+          curl -s --max-time 10 http://127.0.0.1:3000/api
+          echo
+          login="$(curl -s -o /dev/null -w '%{http_code}' --max-time 20 http://127.0.0.1:3000/app/login || true)"
+          echo "GET /app/login -> $login"
+          if [ "$login" != "200" ]; then
+            docker logs cw-boot 2>&1 | tail -80
+            exit 1
+          fi
+
+          docker exec cw-boot sh -c 'test ! -e /app/enterprise && test -f /app/LICENSE'
+          echo "BOOT TEST PASSED"
+
+      - name: Container log (on failure)
+        if: failure()
+        run: docker logs cw-boot 2>&1 | tail -120 || true
+
+      - name: Log in to ghcr.io
+        uses: docker/login-action@v3
+        with:
+          registry: ${{ env.REGISTRY }}
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+
+      - name: Push the tested image
+        run: |
+          IMAGE="${{ env.REGISTRY }}/${{ env.IMAGE_NAME }}"
+          docker tag arifulislamcrm-chatwoot:test "$IMAGE:${{ env.IMAGE_TAG }}"
+          docker tag arifulislamcrm-chatwoot:test "$IMAGE:${{ github.sha }}"
+          docker push "$IMAGE:${{ env.IMAGE_TAG }}"
+          docker push "$IMAGE:${{ github.sha }}"
+
+      - name: Summary
+        run: |
+          IMAGE="${{ env.REGISTRY }}/${{ env.IMAGE_NAME }}"
+          {
+            echo "### Chatwoot image pushed (boot test passed)"
+            echo ""
+            echo '```'
+            echo "$IMAGE:${{ env.IMAGE_TAG }}"
+            echo "$IMAGE:${{ github.sha }}"
+            echo '```'
+            echo ""
+            echo "A package created from a private repository starts PRIVATE. Make it public"
+            echo "(GitHub > Packages > this package > Package settings > Change visibility),"
+            echo "or add a GitHub credential in Hostinger Docker Manager > Credentials."
+          } >> "$GITHUB_STEP_SUMMARY"
