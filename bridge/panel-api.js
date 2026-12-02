@@ -28,6 +28,7 @@
 
 const { toWaId, publicStatus } = require('./whatsapp');
 const { keyFor } = require('./call-requests');
+const { createCallRoutes } = require('./panel-calls');
 
 const PATH = '/panel/api/whatsapp/call-permission';
 const PREFIX = '/panel/api/';
@@ -124,7 +125,7 @@ function latestLimitExpiry(limits) {
   return times.length ? Math.max(...times) * 1000 : null;
 }
 
-function readJsonBody(req) {
+function readJsonBody(req, maxBytes = MAX_BODY_BYTES) {
   return new Promise((resolve) => {
     const type = String(req.headers['content-type'] || '').split(';')[0].trim().toLowerCase();
     if (type !== 'application/json') {
@@ -144,7 +145,7 @@ function readJsonBody(req) {
 
     req.on('data', (chunk) => {
       size += chunk.length;
-      if (size > MAX_BODY_BYTES) {
+      if (size > maxBytes) {
         finish({ status: 413, error: 'too_large' });
         return;
       }
@@ -166,7 +167,7 @@ function readJsonBody(req) {
   });
 }
 
-function createPanelApi({ config, client, chatwoot, requests, agentLimiter, log, now = () => Date.now() }) {
+function createPanelApi({ config, client, chatwoot, requests, agentLimiter, log, now = () => Date.now(), calls = null }) {
   const logger = log || (() => {});
 
   function send(res, status, body, extraHeaders = {}) {
@@ -182,6 +183,14 @@ function createPanelApi({ config, client, chatwoot, requests, agentLimiter, log,
   }
 
   const fail = (res, status, code, extra = {}) => send(res, status, { error: code, ...extra });
+
+  // Phase 2: the calling routes under /panel/api/whatsapp/calls (null unless a call store is given).
+  const callRoutes = calls
+    ? createCallRoutes({
+      config, client, chatwoot, calls, send, fail, log: logger, now,
+      deps: { readSession, isSameOrigin, readJsonBody, describeConversation, toPositiveInt }
+    })
+    : null;
 
   // Decides whether a request may be sent now, from Meta's answer (if we have
   // one), our own log and the 24 hour window.
@@ -248,6 +257,7 @@ function createPanelApi({ config, client, chatwoot, requests, agentLimiter, log,
 
   async function route(req, res) {
     const url = new URL(req.url, 'http://bridge');
+    if (callRoutes && callRoutes.handles(url.pathname)) return callRoutes.handle(req, res, url);
     if (url.pathname !== PATH) return fail(res, 404, 'not_found');
 
     if (req.method !== 'GET' && req.method !== 'POST') {
@@ -352,7 +362,7 @@ function createPanelApi({ config, client, chatwoot, requests, agentLimiter, log,
   return {
     handles,
     handle,
-    status: () => ({ ...publicStatus(config), requests: requests.status() })
+    status: () => ({ ...publicStatus(config), requests: requests.status(), calls: callRoutes ? callRoutes.status() : null })
   };
 }
 

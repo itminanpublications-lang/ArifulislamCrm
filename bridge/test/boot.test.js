@@ -411,7 +411,8 @@ test('the call flag on and configured: the route wants a same-site request and a
   const bridge = await boot({
     WHATSAPP_CALLS_ENABLED: 'true',
     WHATSAPP_ACCESS_TOKEN: token,
-    WHATSAPP_PHONE_NUMBER_ID: '123456789012345'
+    WHATSAPP_PHONE_NUMBER_ID: '123456789012345',
+    WHATSAPP_APP_SECRET: 'boot-test-app-secret-9999'
   });
   try {
     await bridge.waitFor(isConfigCheck);
@@ -438,7 +439,23 @@ test('the call flag on and configured: the route wants a same-site request and a
     assert.equal(healthRaw.includes(token), false, '/healthz must not show the token');
     assert.equal(healthRaw.includes('123456789012345'), false, '/healthz must not show the number id');
 
-    assertNoneLogged(bridge, [token]);
+    assertNoneLogged(bridge, [token, 'boot-test-app-secret-9999']);
+    assert.equal(bridge.child.exitCode, null);
+  } finally {
+    await bridge.stop();
+  }
+});
+
+test('the WhatsApp webhook route passes through, and answers 502 (never 200) when Chatwoot cannot be reached', async () => {
+  const bridge = await boot({ CHATWOOT_BASE_URL: 'http://127.0.0.1:9' });
+  try {
+    await bridge.waitFor(isConfigCheck);
+    const post = await bridge.request('POST', '/webhooks/whatsapp/8801700000000', '{"entry":[]}', { 'content-type': 'application/json', 'x-hub-signature-256': 'sha256=' + '0'.repeat(64) });
+    assert.equal(post.status, 502);
+    const get = await bridge.request('GET', '/webhooks/whatsapp/8801700000000?hub.challenge=1');
+    assert.equal(get.status, 502);
+    const health = JSON.parse((await bridge.request('GET', '/healthz')).body);
+    assert.equal(health.whatsapp_webhook.forward_failed, 2);
     assert.equal(bridge.child.exitCode, null);
   } finally {
     await bridge.stop();

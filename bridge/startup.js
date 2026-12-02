@@ -174,6 +174,11 @@ function configCheck(env, ctx = {}, probe = probeWritable) {
           'The request is sent, but no private note is added to the conversation.',
           'Set CHATWOOT_BOT_TOKEN (the BOTTOKEN line in the init container logs).');
       }
+      if (!isSet(env, 'WHATSAPP_APP_SECRET')) {
+        add('warn', 'whatsapp_calls_webhook', ['WHATSAPP_APP_SECRET'],
+          'WhatsApp CALLING stays off (the call-permission box still works): the calls webhooks from Meta cannot be verified, so the webhook route only passes them through to Chatwoot.',
+          'Set WHATSAPP_APP_SECRET (Meta app > Settings > Basic > App secret).');
+      }
     }
   }
 
@@ -189,6 +194,7 @@ function configCheck(env, ctx = {}, probe = probeWritable) {
       'WHATSAPP_CALL_PERMISSION_STATE_FILE',
       env.WHATSAPP_CALL_PERMISSION_STATE_FILE || '/state/call_permission_requests.json'
     ]);
+    stateFiles.push(['WHATSAPP_CALLS_DB_FILE', env.WHATSAPP_CALLS_DB_FILE || '/state/calls.db']);
   }
   const seen = new Set();
   for (const [name, file] of stateFiles) {

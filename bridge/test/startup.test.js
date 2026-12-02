@@ -262,7 +262,8 @@ const CALLS_ENV = {
   WHATSAPP_CALLS_ENABLED: 'true',
   WHATSAPP_ACCESS_TOKEN: 'unit-test-wa-token-eeeeeeee',
   WHATSAPP_PHONE_NUMBER_ID: '123456789012345',
-  WHATSAPP_INBOX_ID: '3'
+  WHATSAPP_INBOX_ID: '3',
+  WHATSAPP_APP_SECRET: 'unit-test-app-secret-ffffffff'
 };
 
 test('with the call flag off or unset, nothing about calls is checked', () => {
@@ -346,4 +347,22 @@ test('no call-related problem text contains the token', () => {
   const env = { ...CALLS_ENV, WHATSAPP_PHONE_NUMBER_ID: '', WHATSAPP_INBOX_ID: '', CHATWOOT_BOT_TOKEN: '' };
   const text = JSON.stringify(startup.configCheck(env, { datasetConfigured: true }, () => 'EACCES'));
   assert.equal(text.includes(CALLS_ENV.WHATSAPP_ACCESS_TOKEN), false);
+});
+
+test('no app secret is a warning that calling stays off, and names only the variable', () => {
+  const problems = startup.configCheck({ ...CALLS_ENV, WHATSAPP_APP_SECRET: '' }, { datasetConfigured: true }, noDisk);
+  assert.deepEqual(featuresOf(problems), ['warn:whatsapp_calls_webhook']);
+  assert.deepEqual(problems[0].missing, ['WHATSAPP_APP_SECRET']);
+  assert.match(problems[0].effect, /CALLING stays off/);
+  assert.equal(JSON.stringify(problems).includes(CALLS_ENV.WHATSAPP_ACCESS_TOKEN), false);
+});
+
+test('the calls database directory is probed too, only when the feature is on', () => {
+  const probed = [];
+  const probe = (dir) => { probed.push(dir); return null; };
+  startup.configCheck({ ...CALLS_ENV, WHATSAPP_CALLS_DB_FILE: '/elsewhere/calls.db' }, { datasetConfigured: true }, probe);
+  assert.deepEqual(probed, ['/state', '/elsewhere']);
+  probed.length = 0;
+  startup.configCheck({ ...CALLS_ENV, WHATSAPP_CALLS_ENABLED: 'false', WHATSAPP_CALLS_DB_FILE: '/elsewhere/calls.db' }, { datasetConfigured: true }, probe);
+  assert.deepEqual(probed, ['/state']);
 });

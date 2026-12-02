@@ -188,6 +188,38 @@ services:
       # number, never the number). Leave it (inside the bridge_state volume).
       - WHATSAPP_CALL_PERMISSION_STATE_FILE=/state/call_permission_requests.json
 
+      # ---- WhatsApp CALLING (Lead Panel, Phase 2) ---------------------------
+      # Calling inside the CRM: the panel can place and answer WhatsApp calls
+      # (the customer must have given permission, see above). It needs
+      # WHATSAPP_CALLS_ENABLED=true, the token and number id above, AND the app
+      # secret below. Without the secret the permission box above still works,
+      # and calling stays off.
+      #
+      # Meta must also be set up: the app subscribed to the "calls" webhook field
+      # on this number, calling enabled for it, and its callback URL pointing at
+      # https://<your domain>/webhooks/whatsapp/<phone>, which is where Chatwoot
+      # already receives WhatsApp messages. Caddy (below) sends the POSTs of that
+      # path to the bridge first; the bridge passes every byte through to Chatwoot
+      # and only then looks at the calls.
+
+      # The app secret of the Meta app (developer dashboard > App settings >
+      # Basic > App secret). The bridge uses it ONLY to check the signature of
+      # Meta's webhooks. Never share it.
+      - WHATSAPP_APP_SECRET=CHANGE_ME
+
+      # Optional. ICE servers for the browser's WebRTC, as JSON, for example
+      # [{"urls":"stun:stun.example.org:3478"}] or a TURN server with "username"
+      # and "credential". Empty = none (the browser then uses its own addresses).
+      - WHATSAPP_CALL_ICE_SERVERS=
+
+      # Seconds a call may ring before the bridge rejects (incoming) or hangs up
+      # (outgoing). Between 10 and 120.
+      - CALL_RING_SECONDS=45
+
+      # Where the bridge keeps the calls (who, when, how long; never a phone
+      # number or an SDP). Leave it (inside the bridge_state volume).
+      - WHATSAPP_CALLS_DB_FILE=/state/calls.db
+
       # ---- web server and state -------------------------------------------
 
       # Port of the bridge inside the Docker network. Leave it at 3000: Caddy and
@@ -292,8 +324,31 @@ services:
             redir /panel /panel/ 308
             redir /report /report/ 308
 
+            # Meta's WhatsApp webhooks. Only the POSTs (the events) go to the bridge
+            # first; it passes every byte through to Chatwoot and answers with
+            # Chatwoot's own answer. If the bridge is down, Caddy sends the same
+            # request to rails, so Chatwoot never misses a message. Meta's GET
+            # (the verification handshake) is not matched here: it goes to rails.
+            @whatsapp_webhook {
+                method POST
+                path /webhooks/whatsapp/*
+            }
+            handle @whatsapp_webhook {
+                reverse_proxy bridge:3000 rails:3000 {
+                    lb_policy first
+                    lb_try_duration 3s
+                    lb_try_interval 250ms
+                    max_fails 1
+                    fail_duration 10s
+                }
+            }
+
             handle /panel/* {
-                reverse_proxy bridge:3000
+                # flush_interval -1: the panel's call events (Server-Sent Events) must
+                # reach the browser at once, not in buffered pieces
+                reverse_proxy bridge:3000 {
+                    flush_interval -1
+                }
             }
 
             handle_path /report/* {

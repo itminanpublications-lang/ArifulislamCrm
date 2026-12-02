@@ -463,3 +463,37 @@ published, and `REPORT_TRUST_PROXY=true` makes the login blocking count the real
 (Caddy's `X-Forwarded-For`). Every link on the page is relative, the login is unchanged,
 and every answer now has a Content-Security-Policy and `Cache-Control: no-store`. The exact
 Caddy lines are in `docs/report-behind-caddy.md` and `docs/bridge-service-snippet.yaml`.
+
+# WhatsApp calling backend (Phase 2)
+
+The bridge can place, receive, answer and end WhatsApp calls for the Lead Panel (the
+panel's own softphone, with WebRTC in the browser, is the next step; this is the backend
+it will talk to). It is **off** unless `WHATSAPP_CALLS_ENABLED=true` AND `WHATSAPP_APP_SECRET`
+are set (plus the token and number id of Phase 1).
+
+- **Webhook tee** `POST /webhooks/whatsapp/*` (`webhook-tee.js`): Caddy sends Meta's POSTs here
+  first. The bridge forwards the **exact bytes and headers** (including `X-Hub-Signature-256`) to
+  Chatwoot on the same path and answers Meta with **Chatwoot's** status, headers and body. Only
+  after that, separately, it verifies the signature with `WHATSAPP_APP_SECRET` and hands `calls`
+  events to the state machine. A bug in our part never changes what Meta gets. If calling is off the
+  route only forwards. The route accepts bodies up to 3 MB (every other route keeps its small limit).
+  Meta's GET (verification) goes straight to Chatwoot through Caddy. If the bridge is down Caddy
+  sends the POST to Chatwoot directly.
+- **State machine** (`calls.js`, SQLite `WHATSAPP_CALLS_DB_FILE`): `ringing -> pre_accepted ->
+  connected -> ended`, or `dialing -> ringing -> connected -> ended` for our own calls, plus
+  `rejected`, `missed`, `failed`. Duplicates are dropped by call id + event + time; a finished call
+  never moves back. No phone number and no SDP is stored (the SDP lives in memory while the call is live).
+- **Graph client** (`whatsapp.js`): `POST /{PHONE_NUMBER_ID}/calls` with `connect`, `pre_accept`,
+  `accept`, `reject`, `terminate`, on `META_API_VERSION`.
+- **Panel API** (`panel-calls.js`, same agent-session check as Phase 1): `/panel/api/whatsapp/calls/`
+  `config`, `active`, `events` (Server-Sent Events), `start`, `pre_accept`, `accept`, `reject`,
+  `terminate`. The number and the conversation come from Chatwoot only; starting needs Meta's
+  permission status; limits: 20 calls an hour per agent, 5 per customer per 24 hours, one live call
+  per customer.
+- **End of a call**: a private note in the conversation (direction, status, duration, who).
+- **Ring timeout** `CALL_RING_SECONDS`: an unanswered incoming call is rejected, an unanswered outgoing
+  one is hung up.
+
+Settings: `docs/bridge-service-snippet.yaml` and `.env.example` (`WHATSAPP_APP_SECRET`,
+`WHATSAPP_CALL_ICE_SERVERS`, `CALL_RING_SECONDS`, `WHATSAPP_CALLS_DB_FILE`). The Caddy lines and the
+full design are in `docs/whatsapp-calling-backend.md`.

@@ -250,7 +250,8 @@ const MASKED_VALUES = [
   WEBHOOK_SECRET,
   process.env.CHATWOOT_BOT_TOKEN,
   process.env.CHATWOOT_ADMIN_TOKEN,
-  process.env.WHATSAPP_ACCESS_TOKEN
+  process.env.WHATSAPP_ACCESS_TOKEN,
+  process.env.WHATSAPP_APP_SECRET
 ].filter((value) => typeof value === 'string' && value.length >= 8);
 
 function maskSecrets(line) {

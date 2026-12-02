@@ -52,6 +52,30 @@ expect_eq() { # <what> <got> <want>
 }
 has() { grep -q -- "$1" <<<"$2"; }
 
+# --- the WhatsApp webhook tee -------------------------------------------------------------
+# A body with CRLF, trailing spaces and non-ASCII text: any re-serialising would change it.
+printf '{ "entry" : [ ] ,\r\n "note": "বাংলা ✓" }  \n' > "$WORK/wa-body.json"
+WA_SHA="$(sha256sum "$WORK/wa-body.json" | cut -d' ' -f1)"
+WA_LEN="$(wc -c < "$WORK/wa-body.json" | tr -d ' ')"
+WA_SIG="sha256=$(printf 'any-signature-value' | sha256sum | cut -d' ' -f1)"
+
+# check_wa_tee <label>: POST the body through Caddy and prove the answer is Chatwoot's, with the
+# exact bytes and the signature header received by Chatwoot.
+check_wa_tee() {
+  local label="$1" code headers body
+  code="$(curlc -D "$WORK/wa-headers" -o "$WORK/wa-answer" -w '%{http_code}' -X POST \
+    -H 'content-type: application/json' -H "x-hub-signature-256: $WA_SIG" \
+    --data-binary "@$WORK/wa-body.json" "$BASE/webhooks/whatsapp/8801700000000?x=1")"
+  headers="$(tr -d '\r' < "$WORK/wa-headers")"
+  body="$(cat "$WORK/wa-answer")"
+  expect_eq "$label: status is Chatwoot's (202)" "$code" "202"
+  expect_eq "$label: body is Chatwoot's, over the exact bytes" "$body" "RAILS-WA /webhooks/whatsapp/8801700000000?x=1 $WA_SHA"
+  grep -qi '^x-upstream: rails' <<<"$headers" || fail "$label: the answer did not come from rails"
+  grep -qi "^x-rails-saw-signature: $WA_SIG\$" <<<"$headers" || fail "$label: rails did not see the same X-Hub-Signature-256"
+  grep -qi "^x-rails-saw-length: $WA_LEN\$" <<<"$headers" || fail "$label: rails did not see the same number of bytes"
+  grep -qi '^x-rails-saw-type: application/json' <<<"$headers" || fail "$label: rails did not see the same content type"
+}
+
 echo "== prepare a test copy of the snippet =="
 sed -e 's/crm\.itminanpublications\.com/localhost/g' \
     -e 's/"443:443\/udp"/"18443:443\/udp"/' \
@@ -65,10 +89,11 @@ services:
   rails:
     image: node:22-alpine
     restart: "no"
+    volumes:
+      - ${PWD}/.github/scripts/fake-rails.js:/fake-rails.js:ro
     command:
       - node
-      - -e
-      - "require('http').createServer((q,s)=>{s.setHeader('x-upstream','rails');s.end('RAILS '+q.method+' '+q.url)}).listen(3000)"
+      - /fake-rails.js
   bridge:
     image: ${BRIDGE_IMAGE}
     pull_policy: never
@@ -97,6 +122,8 @@ compose exec -T caddy caddy validate --config /tmp/Caddyfile --adapter caddyfile
 panel_down="$(curlc -o /dev/null -w '%{http_code}' "$BASE/panel/")"
 expect_eq "GET /panel/ while the bridge is down" "$panel_down" "502"
 expect_eq "GET /api/v1/profile while the bridge is down" "$(curlc "$BASE/api/v1/profile?x=1")" "RAILS GET /api/v1/profile?x=1"
+echo "-- a WhatsApp webhook POST while the bridge is down: Caddy falls back to rails"
+check_wa_tee "WhatsApp webhook, bridge down"
 
 echo "== 3. start the bridge =="
 compose up -d bridge
@@ -130,6 +157,17 @@ redirect="$(curlc -D - -o /dev/null "$BASE/panel")"
 echo "$redirect"
 has 'HTTP/[0-9.]* 308' "$redirect" || fail "/panel does not redirect with 308"
 grep -qi '^location: /panel/' <<<"$redirect" || fail "/panel does not redirect to /panel/"
+
+echo "== 4a. the WhatsApp webhook tee: through the bridge, identical bytes, rails answers =="
+check_wa_tee "WhatsApp webhook, bridge up"
+health="$(compose exec -T bridge wget -q -O - http://127.0.0.1:3000/healthz)"
+has '"whatsapp_webhook":{"forwarded":1,' "$health" || fail "the POST did not go through the bridge's tee: $(grep -o '"whatsapp_webhook":{[^}]*}' <<<"$health")"
+expect_eq "Meta's GET verification goes straight to rails" \
+  "$(curlc "$BASE/webhooks/whatsapp/8801700000000?hub.mode=subscribe&hub.challenge=777")" \
+  "RAILS GET /webhooks/whatsapp/8801700000000?hub.mode=subscribe&hub.challenge=777"
+health="$(compose exec -T bridge wget -q -O - http://127.0.0.1:3000/healthz)"
+has '"whatsapp_webhook":{"forwarded":1,' "$health" || fail "the GET went through the bridge, it must not"
+expect_eq "a path outside /webhooks/whatsapp/ is not the tee" "$(curlc -X POST -d '{}' "$BASE/webhooks/telegram/1")" "RAILS POST /webhooks/telegram/1"
 
 echo "== 4b. the sales report at /report/ (login, wrong password, right password) =="
 # The bridge must be listening on 3100 first (it starts the report a moment after /panel/).
@@ -183,5 +221,11 @@ sleep 3
 bridge_log="$(compose logs --no-color bridge 2>&1)"
 has 'startup config check' "$bridge_log" || fail "no 'startup config check' in the bridge log"
 [ "$(docker inspect -f '{{.State.Running}}' "$bridge_id")" = "true" ] || fail "the bridge is not running"
+
+echo "== 8. the bridge is STOPPED: Caddy still reaches rails for the WhatsApp webhook =="
+compose stop bridge
+check_wa_tee "WhatsApp webhook, bridge stopped"
+expect_eq "GET / with the bridge stopped" "$(curlc "$BASE/")" "RAILS GET /"
+expect_eq "GET /panel/ with the bridge stopped" "$(curlc -o /dev/null -w '%{http_code}' "$BASE/panel/")" "502"
 
 echo "STACK CHECK PASSED"

@@ -31,6 +31,8 @@ const cw = require('./chatwoot');
 const whatsapp = require('./whatsapp');
 const callRequests = require('./call-requests');
 const panelApi = require('./panel-api');
+const callsModule = require('./calls');
+const { createWebhookTee } = require('./webhook-tee');
 
 const PORT = Number(process.env.PORT || 3000);
 const SECRET = process.env.CHATWOOT_WEBHOOK_SECRET || '';
@@ -48,27 +50,51 @@ let configState = { status: 'starting', errors: 0, warnings: 0, features_with_pr
 
 startup.installProcessGuards(log);
 
-// WhatsApp call-permission box of the Lead Panel (Phase 1). With
-// WHATSAPP_CALLS_ENABLED false (the default) it answers {"enabled":false} and
-// never talks to Meta.
+// WhatsApp call-permission box of the Lead Panel (Phase 1) and WhatsApp calling (Phase 2).
+// With WHATSAPP_CALLS_ENABLED false (the default) the panel API answers {"enabled":false},
+// the webhook route only passes Meta's webhooks through to Chatwoot, and nothing here ever
+// talks to Meta.
 const callsConfig = whatsapp.configFromEnv();
+const callsClient = callsConfig.enabled
+  ? whatsapp.createClient({
+    token: callsConfig.token,
+    phoneNumberId: callsConfig.phoneNumberId,
+    apiVersion: callsConfig.apiVersion
+  })
+  : null;
+
+// Calling needs the app secret as well (to verify Meta's `calls` webhooks).
+const callStore = callsConfig.calling
+  ? callsModule.createCalls({
+    file: process.env.WHATSAPP_CALLS_DB_FILE || '/state/calls.db',
+    accountId: cw.ACCOUNT_ID,
+    ringSeconds: callsConfig.ringSeconds,
+    resolveConversation: (waId) => cw.findWhatsappConversation(waId, callsConfig.inboxId),
+    postNote: (conversationId, text) => cw.postPrivateNote(conversationId, text),
+    log
+  })
+  : null;
+
 const callsApi = panelApi.createPanelApi({
   config: callsConfig,
-  client: callsConfig.enabled
-    ? whatsapp.createClient({
-      token: callsConfig.token,
-      phoneNumberId: callsConfig.phoneNumberId,
-      apiVersion: callsConfig.apiVersion
-    })
-    : null,
+  client: callsClient,
   chatwoot: cw,
   requests: callRequests.createRequestLog({
     file: process.env.WHATSAPP_CALL_PERMISSION_STATE_FILE || '/state/call_permission_requests.json'
   }),
   // At most 20 requests an hour per agent, whatever the customers' own limits.
   agentLimiter: callRequests.createWindowLimiter({ max: 20, windowMs: callRequests.HOUR_MS }),
+  calls: callStore,
   log
 });
+
+const webhookTee = createWebhookTee({ railsBase: cw.BASE, config: callsConfig, calls: callStore, log });
+
+if (callStore) {
+  // The ring timeout, and a daily clean-up of the webhook dedup table.
+  setInterval(() => callStore.sweep(callsClient).catch((err) => log('warn', { msg: 'call sweep failed', error: err.message })), 5000).unref();
+  setInterval(() => callStore.purgeOldEvents(), 24 * 60 * 60 * 1000).unref();
+}
 
 function readBody(req) {
   return new Promise((resolve, reject) => {
@@ -186,12 +212,20 @@ const server = http.createServer(async (req, res) => {
       sent_records: store.count(),
       state: store.status(),
       whatsapp_calls: callsApi.status(),
+      whatsapp_webhook: webhookTee.stats,
       stage: stage.stats,
       followups: followups.stats,
       referrals: referral.stats,
       ledger: ledger.stats,
       report: report.stats
     });
+    return;
+  }
+
+  // Meta's WhatsApp webhooks (POST /webhooks/whatsapp/*): passed through to Chatwoot first,
+  // our own handling happens afterwards (see webhook-tee.js). Caddy sends only POSTs here.
+  if (webhookTee.handles(req.url)) {
+    webhookTee.handle(req, res);
     return;
   }
 

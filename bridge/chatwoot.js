@@ -197,6 +197,26 @@ async function getInbox(inboxId) {
   return request('GET', `${acc()}/inboxes/${inboxId}`, { token: ADMIN_TOKEN });
 }
 
+// The conversation of a WhatsApp customer, found from their number (digits with the country
+// code), for an incoming call. The contact must match the number EXACTLY. If `inboxId` is
+// given only that inbox counts. Returns { accountId, conversationId } (the most recently
+// active one) or null. Reads only (the Automation user's token).
+async function findWhatsappConversation(waId, inboxId = null) {
+  const found = await request('GET', `${acc()}/contacts/search?q=${encodeURIComponent(waId)}`, { token: ADMIN_TOKEN });
+  const contacts = (found && found.payload) || [];
+  let best = null;
+  for (const contact of contacts.slice(0, 5)) {
+    if (String(contact.phone_number || '').replace(/D/g, '') !== waId) continue;
+    const list = await request('GET', `${acc()}/contacts/${contact.id}/conversations`, { token: ADMIN_TOKEN });
+    for (const conversation of (list && list.payload) || []) {
+      if (inboxId && conversation.inbox_id !== inboxId) continue;
+      const at = Number(conversation.last_activity_at || conversation.timestamp || 0);
+      if (!best || at > best.at) best = { conversationId: conversation.id, at };
+    }
+  }
+  return best ? { accountId: ACCOUNT_ID, conversationId: best.conversationId } : null;
+}
+
 // --- the logged-in agent's own session ---------------------------------------
 //
 // A different kind of credential from the two tokens above, used ONLY by
@@ -258,6 +278,7 @@ module.exports = {
   postPrivateNote,
   getContact,
   getInbox,
+  findWhatsappConversation,
   getConversationAsAgent,
   updateContactCustomAttributes
 };

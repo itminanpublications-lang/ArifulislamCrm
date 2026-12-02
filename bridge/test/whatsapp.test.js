@@ -88,7 +88,7 @@ test('publicStatus never holds the token', () => {
   const status = wa.publicStatus(config);
   assert.equal(JSON.stringify(status).includes(TOKEN), false);
   assert.equal(JSON.stringify(status).includes(NUMBER_ID), false);
-  assert.deepEqual(status, { flag: true, enabled: true, missing: [], inbox_restricted: true, template_configured: false });
+  assert.deepEqual(status, { flag: true, enabled: true, missing: [], inbox_restricted: true, template_configured: false, calling: false, webhook_secret_set: false });
 });
 
 // --- the number --------------------------------------------------------------------------
@@ -326,4 +326,235 @@ test('the API version in the URL is the one given', async () => {
   const { fetchImpl, calls } = fakeFetch(() => ({ status: 200, body: '{}' }));
   await wa.createClient({ token: TOKEN, phoneNumberId: NUMBER_ID, apiVersion: 'v28.0', fetchImpl }).getPermission(DIGITS);
   assert.match(calls[0].url, /^https:\/\/graph\.facebook\.com\/v28\.0\//);
+});
+
+// --- Phase 2: calling ----------------------------------------------------------------------------
+
+const crypto = require('node:crypto');
+
+const CALL_ID = 'wacid.ABGGFjFVU2AfAgo6V-Hc5eCgK5Gh';
+const SDP = 'v=0\r\no=- 1 2 IN IP4 127.0.0.1\r\ns=-\r\nt=0 0\r\nm=audio 9 UDP/TLS/RTP/SAVPF 111\r\n';
+
+test('calling is on only with the flag, the token, the number id AND the app secret', () => {
+  const base = { WHATSAPP_CALLS_ENABLED: 'true', WHATSAPP_ACCESS_TOKEN: TOKEN, WHATSAPP_PHONE_NUMBER_ID: NUMBER_ID };
+  assert.equal(wa.configFromEnv(base).calling, false, 'no app secret');
+  assert.equal(wa.configFromEnv({ ...base, WHATSAPP_APP_SECRET: 'app-secret-value' }).calling, true);
+  assert.equal(wa.configFromEnv({ ...base, WHATSAPP_CALLS_ENABLED: 'false', WHATSAPP_APP_SECRET: 'x' }).calling, false, 'flag off');
+  assert.equal(wa.configFromEnv({ ...base, WHATSAPP_PHONE_NUMBER_ID: 'bad', WHATSAPP_APP_SECRET: 'x' }).calling, false);
+  assert.equal(wa.configFromEnv({ WHATSAPP_APP_SECRET: 'x' }).calling, false);
+});
+
+test('the app secret is never in the public status', () => {
+  const config = wa.configFromEnv({ WHATSAPP_CALLS_ENABLED: 'true', WHATSAPP_ACCESS_TOKEN: TOKEN, WHATSAPP_PHONE_NUMBER_ID: NUMBER_ID, WHATSAPP_APP_SECRET: 'super-secret-app-value' });
+  const status = wa.publicStatus(config);
+  assert.equal(status.calling, true);
+  assert.equal(status.webhook_secret_set, true);
+  assert.equal(JSON.stringify(status).includes('super-secret-app-value'), false);
+});
+
+test('CALL_RING_SECONDS is a whole number kept between 10 and 120, 45 when unset or odd', () => {
+  assert.equal(wa.configFromEnv({}).ringSeconds, 45);
+  assert.equal(wa.configFromEnv({ CALL_RING_SECONDS: '30' }).ringSeconds, 30);
+  assert.equal(wa.configFromEnv({ CALL_RING_SECONDS: '2' }).ringSeconds, 10);
+  assert.equal(wa.configFromEnv({ CALL_RING_SECONDS: '9999' }).ringSeconds, 120);
+  assert.equal(wa.configFromEnv({ CALL_RING_SECONDS: 'abc' }).ringSeconds, 45);
+  assert.equal(wa.configFromEnv({ CALL_RING_SECONDS: '12.5' }).ringSeconds, 45);
+});
+
+test('the ICE servers are optional JSON, cleaned, and never throw', () => {
+  assert.deepEqual(wa.parseIceServers(undefined), []);
+  assert.deepEqual(wa.parseIceServers(''), []);
+  assert.deepEqual(wa.parseIceServers('not json'), []);
+  assert.deepEqual(wa.parseIceServers('{"urls":"stun:a.example"}'), [], 'must be a list');
+  assert.deepEqual(wa.parseIceServers('[{"urls":"stun:stun.example.org:3478"}]'), [{ urls: 'stun:stun.example.org:3478' }]);
+  assert.deepEqual(
+    wa.parseIceServers('[{"urls":["turn:t.example:3478","javascript:alert(1)"],"username":"u","credential":"c"},{"urls":"http://evil"},null,"x"]'),
+    [{ urls: 'turn:t.example:3478', username: 'u', credential: 'c' }]
+  );
+});
+
+test('the call actions are the documented bodies', () => {
+  assert.deepEqual(wa.buildCallAction('connect', { to: DIGITS, sdp: SDP, sdpType: 'offer', callbackData: 'conv:5' }), {
+    messaging_product: 'whatsapp', action: 'connect', to: DIGITS, session: { sdp_type: 'offer', sdp: SDP }, biz_opaque_callback_data: 'conv:5'
+  });
+  assert.deepEqual(wa.buildCallAction('pre_accept', { callId: CALL_ID, sdp: SDP, sdpType: 'answer' }), {
+    messaging_product: 'whatsapp', action: 'pre_accept', call_id: CALL_ID, session: { sdp_type: 'answer', sdp: SDP }
+  });
+  assert.deepEqual(wa.buildCallAction('accept', { callId: CALL_ID, sdp: SDP, sdpType: 'answer' }).action, 'accept');
+  assert.deepEqual(wa.buildCallAction('reject', { callId: CALL_ID }), { messaging_product: 'whatsapp', action: 'reject', call_id: CALL_ID });
+  assert.deepEqual(wa.buildCallAction('terminate', { callId: CALL_ID }), { messaging_product: 'whatsapp', action: 'terminate', call_id: CALL_ID });
+  assert.equal(wa.buildCallAction('connect', { to: DIGITS, sdp: SDP, sdpType: 'offer', callbackData: 'x'.repeat(900) }).biz_opaque_callback_data.length, 512);
+});
+
+test('only well-formed call ids are accepted', () => {
+  assert.equal(wa.isCallId(CALL_ID), true);
+  assert.equal(wa.isCallId('wacid.HBgLMTIxODU1NTI4MjgVAgARGCAyODRQIAFRoA'), true);
+  for (const bad of ['', 'abc', 'wacid.', 'wacid.a b', '../x', null, undefined, 5, 'wacid.' + 'x'.repeat(300)]) assert.equal(wa.isCallId(bad), false, String(bad));
+});
+
+function callsClient(respond) {
+  const fake = fakeFetch(respond);
+  return { ...fake, api: client(fake.fetchImpl) };
+}
+
+test('startCall posts connect to /calls and returns the call id from Meta\'s answer', async () => {
+  const { api, calls } = callsClient(() => ({ status: 200, body: JSON.stringify({ messaging_product: 'whatsapp', calls: [{ id: CALL_ID }] }) }));
+  const result = await api.startCall({ to: DIGITS, sdpOffer: SDP, callbackData: 'conv:1' });
+  assert.deepEqual(result, { ok: true, callId: CALL_ID });
+  assert.equal(calls[0].method, 'POST');
+  assert.equal(calls[0].url, `https://graph.facebook.com/v27.0/${NUMBER_ID}/calls`);
+  assert.equal(calls[0].body.action, 'connect');
+  assert.equal(calls[0].body.to, DIGITS);
+  assert.equal(calls[0].headers.authorization, `Bearer ${TOKEN}`);
+  assert.equal(calls[0].url.includes(TOKEN), false);
+});
+
+test('pre_accept, accept, reject and terminate each post their action', async () => {
+  const { api, calls } = callsClient(() => ({ status: 200, body: JSON.stringify({ messaging_product: 'whatsapp', success: true }) }));
+  assert.deepEqual(await api.preAcceptCall({ callId: CALL_ID, sdpAnswer: SDP }), { ok: true });
+  assert.deepEqual(await api.acceptCall({ callId: CALL_ID, sdpAnswer: SDP }), { ok: true });
+  assert.deepEqual(await api.rejectCall({ callId: CALL_ID }), { ok: true });
+  assert.deepEqual(await api.terminateCall({ callId: CALL_ID }), { ok: true });
+  assert.deepEqual(calls.map((c) => c.body.action), ['pre_accept', 'accept', 'reject', 'terminate']);
+  assert.ok(calls.every((c) => c.body.call_id === CALL_ID));
+  assert.ok(calls.every((c) => c.url.endsWith(`/${NUMBER_ID}/calls`)));
+});
+
+test('a bad number or call id never reaches Meta', async () => {
+  const { api, calls } = callsClient(() => ({ status: 200, body: '{}' }));
+  assert.equal((await api.startCall({ to: 'abc', sdpOffer: SDP })).code, 'no_phone');
+  assert.equal((await api.acceptCall({ callId: '../x', sdpAnswer: SDP })).code, 'bad_request');
+  assert.equal((await api.terminateCall({ callId: undefined })).code, 'bad_request');
+  assert.equal(calls.length, 0);
+});
+
+test('a start whose answer has no call id is an error, not a success', async () => {
+  const { api } = callsClient(() => ({ status: 200, body: '{"messaging_product":"whatsapp"}' }));
+  assert.equal((await api.startCall({ to: DIGITS, sdpOffer: SDP })).ok, false);
+});
+
+test('Meta\'s calling errors become short codes, without Meta\'s text', async () => {
+  for (const [metaCode, code] of [[138006, 'no_call_permission'], [138037, 'calling_limit'], [138001, 'uncallable']]) {
+    const { api } = callsClient(() => ({ status: 400, body: JSON.stringify({ error: { code: metaCode, message: `bad ${DIGITS}` } }) }));
+    const result = await api.startCall({ to: DIGITS, sdpOffer: SDP });
+    assert.deepEqual(result, { ok: false, status: 400, code, metaCode });
+  }
+});
+
+// --- the signature -----------------------------------------------------------------------------------
+
+const sign = (body, secret) => `sha256=${crypto.createHmac('sha256', secret).update(body).digest('hex')}`;
+
+test('verifySignature accepts the HMAC of the exact bytes and refuses everything else', () => {
+  const body = Buffer.from('{"entry":[{"id":"1"}]}   \n', 'utf8');
+  const secret = 'the-app-secret';
+  assert.equal(wa.verifySignature(body, sign(body, secret), secret), true);
+  assert.equal(wa.verifySignature(body, sign(body, secret).toUpperCase().replace('SHA256=', 'sha256='), secret), true, 'hex case does not matter');
+  assert.equal(wa.verifySignature(body, sign(body, 'another-secret'), secret), false);
+  assert.equal(wa.verifySignature(Buffer.from(`${body}x`), sign(body, secret), secret), false, 'one byte more');
+  assert.equal(wa.verifySignature(Buffer.from(body.toString().trim()), sign(body, secret), secret), false, 'whitespace counts: the bytes must be exact');
+  for (const bad of [undefined, null, '', 'sha256=', 'sha256=abc', `sha1=${'0'.repeat(40)}`, sign(body, secret).slice(7), `sha256=${'z'.repeat(64)}`, 42]) {
+    assert.equal(wa.verifySignature(body, bad, secret), false, String(bad));
+  }
+  assert.equal(wa.verifySignature(body, sign(body, ''), ''), false, 'no secret, no trust');
+  assert.equal(wa.verifySignature(body, sign(body, secret), undefined), false);
+});
+
+// --- reading `calls` webhooks ------------------------------------------------------------------------------
+
+function callsPayload(call, extra = {}) {
+  return {
+    object: 'whatsapp_business_account',
+    entry: [{
+      id: '366634483210360',
+      changes: [{
+        field: 'calls',
+        value: {
+          messaging_product: 'whatsapp',
+          metadata: { phone_number_id: NUMBER_ID, display_phone_number: '13175551399' },
+          contacts: [{ profile: { name: 'Rahim' }, wa_id: DIGITS }],
+          calls: [call],
+          ...extra
+        }
+      }]
+    }]
+  };
+}
+
+test('an incoming connect carries the SDP offer, the caller and the direction', () => {
+  const events = wa.extractCallEvents(callsPayload({
+    id: CALL_ID, to: '13175551399', from: DIGITS, event: 'connect', timestamp: '1671644824', direction: 'USER_INITIATED',
+    session: { sdp_type: 'offer', sdp: SDP }
+  }));
+  assert.equal(events.length, 1);
+  assert.deepEqual(events[0], {
+    kind: 'call', id: CALL_ID, event: 'connect', direction: 'USER_INITIATED', waId: DIGITS, phoneNumberId: NUMBER_ID,
+    sdpType: 'offer', sdp: SDP, status: null, startTime: null, endTime: null, duration: null, errors: [], timestamp: '1671644824'
+  });
+});
+
+test('a connect for a call we started carries the SDP answer, and the customer is the callee', () => {
+  const [event] = wa.extractCallEvents(callsPayload({
+    id: CALL_ID, to: DIGITS, from: '13175551399', event: 'connect', timestamp: '1749196895', direction: 'BUSINESS_INITIATED',
+    session: { sdp_type: 'answer', sdp: SDP }
+  }));
+  assert.equal(event.direction, 'BUSINESS_INITIATED');
+  assert.equal(event.waId, DIGITS);
+  assert.equal(event.sdpType, 'answer');
+});
+
+test('a terminate carries status, times, duration and errors', () => {
+  const [event] = wa.extractCallEvents(callsPayload({
+    id: CALL_ID, to: '13175551399', from: DIGITS, event: 'terminate', direction: 'USER_INITIATED', timestamp: '1749197480',
+    status: 'COMPLETED', start_time: '1671644824', end_time: '1671644944', duration: 120
+  }, { errors: [{ code: 131000, message: 'Something failed', href: 'x', error_data: { details: 'd' } }] }));
+  assert.equal(event.event, 'terminate');
+  assert.equal(event.status, 'completed');
+  assert.equal(event.startTime, 1671644824000);
+  assert.equal(event.endTime, 1671644944000);
+  assert.equal(event.duration, 120);
+  assert.deepEqual(event.errors, [{ code: 131000, message: 'Something failed' }]);
+});
+
+test('the terminate status may be a string or a list, and FAILED wins', () => {
+  const statusOf = (status) => wa.extractCallEvents(callsPayload({ id: CALL_ID, from: DIGITS, event: 'terminate', direction: 'USER_INITIATED', timestamp: '1', status }))[0].status;
+  assert.equal(statusOf('COMPLETED'), 'completed');
+  assert.equal(statusOf('FAILED'), 'failed');
+  assert.equal(statusOf(['Failed', 'Completed']), 'failed');
+  assert.equal(statusOf(['Completed']), 'completed');
+  assert.equal(statusOf(undefined), 'completed');
+});
+
+test('call status webhooks (RINGING, ACCEPTED, REJECTED) are read from statuses[]', () => {
+  const payload = {
+    entry: [{ changes: [{ field: 'calls', value: {
+      metadata: { phone_number_id: NUMBER_ID },
+      statuses: [
+        { id: CALL_ID, type: 'call', status: 'RINGING', timestamp: '1', recipient_id: DIGITS },
+        { id: CALL_ID, type: 'call', status: 'accepted', timestamp: '2', recipient_id: DIGITS },
+        { id: CALL_ID, type: 'call', status: 'REJECTED', timestamp: '3', recipient_id: DIGITS },
+        { id: CALL_ID, type: 'call', status: 'SOMETHING', timestamp: '4' },
+        { id: 'wamid.x', type: 'message', status: 'delivered' }
+      ]
+    } }] }]
+  };
+  const events = wa.extractCallEvents(payload);
+  assert.deepEqual(events.map((e) => [e.kind, e.status, e.waId]), [['status', 'RINGING', DIGITS], ['status', 'ACCEPTED', DIGITS], ['status', 'REJECTED', DIGITS]]);
+});
+
+test('anything that is not a calls webhook is skipped, and nothing throws', () => {
+  const junk = [
+    null, undefined, 'text', 5, [], {}, { entry: 'x' }, { entry: [null] }, { entry: [{ changes: 'x' }] },
+    { entry: [{ changes: [{ field: 'messages', value: { calls: [{ id: CALL_ID, event: 'connect' }] } }] }] },
+    { entry: [{ changes: [{ field: 'calls', value: { calls: [{ event: 'connect' }, null, 'x'] } }] }] },
+    { entry: [{ changes: [{ field: 'calls', value: null }] }] }
+  ];
+  for (const payload of junk) assert.deepEqual(wa.extractCallEvents(payload), [], JSON.stringify(payload));
+});
+
+test('the customer number is read from the contact when the call has none', () => {
+  const [event] = wa.extractCallEvents(callsPayload({ id: CALL_ID, event: 'connect', direction: 'USER_INITIATED', timestamp: '1' }));
+  assert.equal(event.waId, DIGITS);
+  const none = wa.extractCallEvents({ entry: [{ changes: [{ field: 'calls', value: { calls: [{ id: CALL_ID, event: 'connect', direction: 'USER_INITIATED', timestamp: '1' }] } }] }] });
+  assert.equal(none[0].waId, null, 'a username-only user has no number; nothing is guessed');
 });
