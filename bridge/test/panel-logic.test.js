@@ -808,3 +808,62 @@ test('formatDhakaTime shows Dhaka time (UTC+6) as yyyy-mm-dd HH:MM, and nothing 
     assert.equal(L.formatDhakaTime(bad), '', String(bad));
   }
 });
+
+// --- WhatsApp calling: requests, SSE, timer ------------------------------------------------------
+
+const CALL_ID_FIXTURE = 'wacid.ABGGFjFVU2AfAgo6V-Hc5eCgK5Gh';
+const SDP_FIXTURE = 'v=0\r\no=- 1 1 IN IP4 203.0.113.9\r\ns=x\r\n';
+
+test('calling requests: paths, bodies and the account-wide vs conversation stream', () => {
+  assert.deepEqual(L.buildRequest('callsConfig', { accountId: 1 }), {
+    method: 'GET', path: '/panel/api/whatsapp/calls/config?account_id=1'
+  });
+  assert.equal(L.buildRequest('callsStream', { accountId: 1 }).path, '/panel/api/whatsapp/calls/stream?account_id=1');
+  assert.equal(
+    L.buildRequest('callsStream', { accountId: 1, conversationId: 42 }).path,
+    '/panel/api/whatsapp/calls/events?account_id=1&conversation_id=42'
+  );
+  assert.deepEqual(L.buildRequest('callsStart', { accountId: 1, conversationId: 42, sdp: SDP_FIXTURE }).body, {
+    account_id: 1, conversation_id: 42, sdp_offer: SDP_FIXTURE
+  });
+  for (const [operation, path] of [['callsPreAccept', 'pre_accept'], ['callsAccept', 'accept']]) {
+    const request = L.buildRequest(operation, { accountId: 1, conversationId: 42, callId: CALL_ID_FIXTURE, sdp: SDP_FIXTURE });
+    assert.equal(request.path, `/panel/api/whatsapp/calls/${path}`);
+    assert.deepEqual(request.body, { account_id: 1, conversation_id: 42, call_id: CALL_ID_FIXTURE, sdp_answer: SDP_FIXTURE });
+  }
+});
+
+test('calling requests refuse a bad call id, a bad SDP and a missing conversation', () => {
+  assert.throws(() => L.buildRequest('callsAccept', { accountId: 1, conversationId: 42, callId: 'x', sdp: SDP_FIXTURE }));
+  assert.throws(() => L.buildRequest('callsAccept', { accountId: 1, conversationId: 42, callId: CALL_ID_FIXTURE, sdp: 'hello' }));
+  assert.throws(() => L.buildRequest('callsStart', { accountId: 1, conversationId: 42, sdp: 'v=0' }));
+  assert.throws(() => L.buildRequest('callsActive', { accountId: 1 }));
+});
+
+test('parseSse: whole frames, split frames, comments, bad JSON and CRLF', () => {
+  const one = L.parseSse('event: hello\ndata: {"a":1}\n\n: ping\n\nevent: call\ndata: {"b":2');
+  assert.deepEqual(one.frames, [{ event: 'hello', data: { a: 1 } }]);
+  assert.equal(one.rest, 'event: call\ndata: {"b":2');
+
+  const two = L.parseSse(`${one.rest}}\r\n\r\nevent: x\r\ndata: nope\r\n\r\n`);
+  assert.deepEqual(two.frames, [{ event: 'call', data: { b: 2 } }]);
+  assert.equal(two.rest, '');
+  assert.deepEqual(L.parseSse('').frames, []);
+});
+
+test('formatTimer: m:ss under an hour, h:mm:ss after, never negative or NaN', () => {
+  assert.equal(L.formatTimer(0), '0:00');
+  assert.equal(L.formatTimer(65), '1:05');
+  assert.equal(L.formatTimer(3600), '1:00:00');
+  assert.equal(L.formatTimer(3725), '1:02:05');
+  assert.equal(L.formatTimer(-4), '0:00');
+  assert.equal(L.formatTimer('x'), '0:00');
+});
+
+test('describeCallError keeps the bridge\'s calling codes and falls back to the HTTP status', () => {
+  for (const code of ['calling_disabled', 'no_call_permission', 'call_in_progress', 'bad_state', 'bad_sdp', 'too_many_streams']) {
+    assert.equal(L.describeCallError(403, { error: code }), code);
+  }
+  assert.ok(L.CALL_ERROR_CODES.includes('calling_limit'));
+  assert.equal(typeof L.describeCallError(0, null), 'string');
+});

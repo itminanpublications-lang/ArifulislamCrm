@@ -348,3 +348,48 @@ button:disabled {
 [hidden] {
   display: none !important;
 }
+
+/* --- WhatsApp Call (softphone) --- */
+
+.wa-soft {
+  margin: 12px 0 0;
+  padding-top: 12px;
+  border-top: 1px solid var(--line);
+}
+
+.wa-soft h3 {
+  margin: 0 0 8px;
+  font-size: 13px;
+  color: var(--muted);
+  font-weight: 600;
+}
+
+.soft-timer {
+  margin: 0 0 8px;
+  font-size: 20px;
+  font-variant-numeric: tabular-nums;
+}
+
+.soft-timer:empty,
+.soft-error:empty {
+  display: none;
+}
+
+.soft-error {
+  margin: 0 0 8px;
+  color: var(--error);
+  overflow-wrap: anywhere;
+}
+
+.wa-soft > .btn {
+  display: block;
+  width: 100%;
+}
+
+.soft-row {
+  margin-top: 8px;
+}
+
+.soft-row .btn {
+  flex: 1;
+}

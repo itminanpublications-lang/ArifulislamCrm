@@ -84,7 +84,7 @@ class FakeElement {
 // replaces it: the feature is off, so the box stays hidden.
 const BRIDGE_OFF = () => ({ status: 200, body: JSON.stringify({ enabled: false }) });
 
-function bootPanel({ cookie = COOKIE, standalone = false } = {}) {
+function bootPanel({ cookie = COOKIE, standalone = false, softphone = null } = {}) {
   // Every element with an id in the real index.html exists in the fake page.
   const all = [];
   const byId = new Map();
@@ -162,6 +162,7 @@ function bootPanel({ cookie = COOKIE, standalone = false } = {}) {
     location: { origin: ORIGIN },
     addEventListener: (type, handler) => { (harness.windowListeners[type] = harness.windowListeners[type] || []).push(handler); }
   };
+  if (softphone) sandbox.ArifulSoftphone = softphone;
   sandbox.window = sandbox;
   sandbox.self = sandbox;
   sandbox.parent = standalone ? sandbox : parentWindow;
@@ -1253,4 +1254,167 @@ test('the call box does not touch the old links: no "WhatsApp call" wording on t
   assert.equal(links.length, 2);
   for (const link of links) assert.doesNotMatch(link.textContent, /WhatsApp\s*call/i);
   assert.match(links[0].textContent, /সাধারণ ফোন কল/);
+});
+
+// --- 11. WhatsApp calling: the softphone block (softphone.js is replaced by a fake controller) ---------------------
+
+const SOFT_TEXT = require('../panel/softphone').TEXT;
+
+function fakeSoftphone() {
+  let state = {
+    phase: 'idle', direction: null, accountId: null, conversationId: null, callId: null,
+    muted: false, seconds: 0, endedBy: null, error: null
+  };
+  const listeners = new Set();
+  const log = [];
+  const controller = {
+    getState: () => state,
+    subscribe(fn) { listeners.add(fn); return () => listeners.delete(fn); },
+    isBusy: () => ['starting', 'dialing', 'ringing', 'incoming', 'accepting', 'connected'].includes(state.phase),
+    start(args) { log.push(['start', args]); controller.set({ phase: 'dialing', conversationId: args.conversationId, callId: 'wacid.TESTCALL1234' }); return Promise.resolve(true); },
+    toggleMute() { log.push(['mute']); controller.set({ muted: !state.muted }); },
+    hangup() { log.push(['hangup']); controller.set({ phase: 'ended', endedBy: 'ended' }); return Promise.resolve(true); },
+    reset() { log.push(['reset']); controller.set({ phase: 'idle', endedBy: null, error: null }); },
+    set(patch) { state = { ...state, ...patch }; for (const fn of listeners) fn(state); }
+  };
+  const api = {
+    TEXT: SOFT_TEXT,
+    log,
+    controller,
+    stops: 0,
+    connectPanel(args) {
+      log.push(['connectPanel', args]);
+      return { controller, shared: false, stop() { api.stops += 1; } };
+    }
+  };
+  return api;
+}
+
+const softIds = (panel) => ({
+  box: panel.ids('wa-soft'),
+  status: panel.ids('wa-soft-status'),
+  timer: panel.ids('wa-soft-timer'),
+  error: panel.ids('wa-soft-error'),
+  start: panel.ids('wa-soft-start'),
+  mute: panel.ids('wa-soft-mute'),
+  hangup: panel.ids('wa-soft-hangup'),
+  ok: panel.ids('wa-soft-ok'),
+  hint: panel.ids('wa-soft-hint')
+});
+
+async function readySoftPanel(view, edit) {
+  const softphone = fakeSoftphone();
+  const { panel, bridge } = await readyCallPanel(view, edit, { softphone });
+  return { panel, bridge, softphone, ids: softIds(panel) };
+}
+
+test('with the feature off, or without softphone.js, the softphone block never appears', async () => {
+  const off = fakeSoftphone();
+  const panelOff = bootPanel({ softphone: off });
+  panelOff.deliverContext(contextData());
+  await settle();
+  assert.equal(panelOff.ids('wa-soft').hidden, true);
+  assert.equal(off.log.length, 0, 'no controller is made when calling is off');
+
+  const { panel } = await readyCallPanel(bridgeView());
+  assert.equal(panel.ids('wa-soft').hidden, true);
+  assert.match(panel.ids('wa-call-hint').textContent, /এখনো WhatsApp কল করা যায় না/);
+});
+
+test('a non-WhatsApp conversation never starts the softphone', async () => {
+  const softphone = fakeSoftphone();
+  const { panel } = await readyCallPanel(bridgeView(), (d) => { d.conversation.channel = 'Channel::Email'; }, { softphone });
+  assert.equal(panel.ids('wa-soft').hidden, true);
+  assert.equal(softphone.log.length, 0);
+});
+
+test('with calling on and a permission: the call button is on, and the old "cannot call yet" sentence is gone', async () => {
+  const { panel, softphone, ids } = await readySoftPanel(bridgeView((v) => { v.permission.status = 'permanent'; }));
+  assert.equal(ids.box.hidden, false);
+  assert.deepEqual(softphone.log[0], ['connectPanel', { accountId: 1, conversationId: 42 }]);
+  assert.equal(ids.start.hidden, false);
+  assert.equal(ids.start.disabled, false);
+  assert.equal(ids.mute.hidden, true);
+  assert.equal(ids.hangup.hidden, true);
+  assert.equal(ids.hint.textContent, 'কল করতে ব্রাউজার মাইক্রোফোনের অনুমতি চাইবে।');
+  assert.doesNotMatch(panel.ids('wa-call-hint').textContent, /এখনো WhatsApp কল করা যায় না/);
+});
+
+test('with no call permission the call button is off and says why (the permission box stays)', async () => {
+  const { panel, ids } = await readySoftPanel(bridgeView());
+  assert.equal(ids.box.hidden, false);
+  assert.equal(ids.start.disabled, true);
+  assert.match(ids.hint.textContent, /কল-অনুমতি লাগবে/);
+  assert.equal(panel.ids('wa-call').hidden, false);
+});
+
+test('clicking the call button starts a call for this conversation, with ids only', async () => {
+  const { softphone, ids } = await readySoftPanel(bridgeView((v) => { v.permission.status = 'temporary'; v.permission.expiresAt = 1800000000; }));
+  ids.start.click();
+  await settle();
+  assert.deepEqual(softphone.log.at(-1), ['start', { accountId: 1, conversationId: 42 }]);
+  assert.equal(ids.status.textContent, SOFT_TEXT.phase.dialing);
+  assert.equal(ids.start.hidden, true);
+  assert.equal(ids.hangup.hidden, false);
+  assert.equal(ids.mute.hidden, true, 'mute only once connected');
+});
+
+test('connected: the timer runs, mute flips its label, hang up ends the call, OK clears it', async () => {
+  const { softphone, ids } = await readySoftPanel(bridgeView((v) => { v.permission.status = 'permanent'; }));
+  ids.start.click();
+  softphone.controller.set({ phase: 'connected', seconds: 65 });
+  assert.equal(ids.status.textContent, SOFT_TEXT.phase.connected);
+  assert.equal(ids.timer.textContent, '1:05');
+  assert.equal(ids.mute.hidden, false);
+  assert.equal(ids.mute.textContent, 'মিউট');
+
+  ids.mute.click();
+  assert.equal(ids.mute.textContent, 'মিউট বন্ধ করুন');
+  ids.hangup.click();
+  await settle();
+  assert.equal(ids.status.textContent, SOFT_TEXT.ended.ended);
+  assert.equal(ids.ok.hidden, false);
+  assert.equal(ids.hangup.hidden, true);
+
+  ids.ok.click();
+  assert.equal(ids.status.textContent, '');
+  assert.equal(ids.start.hidden, false);
+});
+
+test('ringing and the customer\'s answer are shown in words', async () => {
+  const { softphone, ids } = await readySoftPanel(bridgeView((v) => { v.permission.status = 'permanent'; }));
+  ids.start.click();
+  softphone.controller.set({ phase: 'ringing' });
+  assert.equal(ids.status.textContent, SOFT_TEXT.phase.ringing);
+  softphone.controller.set({ phase: 'ended', endedBy: 'rejected' });
+  assert.equal(ids.status.textContent, SOFT_TEXT.ended.rejected);
+  softphone.controller.set({ endedBy: 'missed' });
+  assert.equal(ids.status.textContent, SOFT_TEXT.ended.missed);
+});
+
+test('an error (no microphone permission) is shown in Bengali and can be dismissed', async () => {
+  const { softphone, ids } = await readySoftPanel(bridgeView((v) => { v.permission.status = 'permanent'; }));
+  softphone.controller.set({
+    phase: 'error', conversationId: 42, error: { code: 'mic_denied', message: SOFT_TEXT.errors.mic_denied }
+  });
+  assert.equal(ids.error.textContent, SOFT_TEXT.errors.mic_denied);
+  assert.equal(ids.ok.hidden, false);
+  ids.ok.click();
+  assert.equal(ids.error.textContent, '');
+});
+
+test('a call running in another conversation is not shown as this one\'s', async () => {
+  const { softphone, ids } = await readySoftPanel(bridgeView((v) => { v.permission.status = 'permanent'; }));
+  softphone.controller.set({ phase: 'connected', conversationId: 99, seconds: 30 });
+  assert.equal(ids.status.textContent, 'অন্য একটি কনভারসেশনে কল চলছে।');
+  assert.equal(ids.timer.textContent, '');
+  assert.equal(ids.hangup.hidden, true);
+  assert.equal(ids.mute.hidden, true);
+});
+
+test('the softphone block never builds HTML and never sends a phone number', async () => {
+  const { panel, softphone, ids } = await readySoftPanel(bridgeView((v) => { v.permission.status = 'permanent'; }));
+  ids.start.click();
+  for (const entry of softphone.log) assert.doesNotMatch(JSON.stringify(entry), /\+?8801712345678/);
+  for (const call of panel.fetchLog) assert.doesNotMatch(call.url + JSON.stringify(call.body), /8801712345678/);
 });

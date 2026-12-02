@@ -79,10 +79,59 @@ test('index.html has no inline script, style, handler or outside resource', () =
   assert.doesNotMatch(HTML, /<iframe\b|<object\b|<embed\b|<form\b/i);
 });
 
-test('index.html loads logic.js first, then panel.js, and nothing else', () => {
+test('index.html loads logic.js first, then softphone.js, then panel.js, and nothing else', () => {
   const scripts = [...HTML.matchAll(/<script\b[^>]*\bsrc\s*=\s*["']([^"']+)["'][^>]*>/gi)].map((m) => m[1]);
-  assert.deepEqual(scripts, ['logic.js', 'panel.js']);
-  assert.equal((HTML.match(/<script\b/gi) || []).length, 2);
+  assert.deepEqual(scripts, ['logic.js', 'softphone.js', 'panel.js']);
+  assert.equal((HTML.match(/<script\b/gi) || []).length, 3);
+});
+
+// --- WhatsApp calling in the browser (softphone.js, call-widget.js) ---------------------------
+
+const SOFTPHONE_JS = stripComments(read('softphone.js'));
+const WIDGET_JS = stripComments(read('call-widget.js'));
+
+for (const [name, source] of [['softphone.js', SOFTPHONE_JS], ['call-widget.js', WIDGET_JS]]) {
+  test(`${name} uses none of the forbidden constructs`, () => {
+    for (const [pattern, label] of FORBIDDEN) {
+      assert.doesNotMatch(source, pattern, `${name} uses ${label}`);
+    }
+  });
+
+  test(`${name} calls the bridge only through paths built by logic.js`, () => {
+    for (const call of source.match(/fetch\([^)]*\)/g) || []) {
+      assert.doesNotMatch(call, /['"`]\s*https?:|['"`]\//, `${name}: ${call}`);
+    }
+    assert.doesNotMatch(source, /['"`]https?:\/\/(?!stun)/i, `${name} has an absolute URL`);
+  });
+}
+
+test('softphone.js: the microphone and WebRTC live only in softphone.js, never in panel.js or logic.js', () => {
+  assert.match(SOFTPHONE_JS, /getUserMedia/);
+  assert.match(SOFTPHONE_JS, /RTCPeerConnection/);
+  assert.match(SOFTPHONE_JS, /stun:stun\.l\.google\.com:19302/);
+  assert.doesNotMatch(PANEL_JS + LOGIC_JS, /getUserMedia|RTCPeerConnection/);
+});
+
+test('call-widget.js: builds its screen with createElement and textContent only, with no sound file', () => {
+  assert.match(WIDGET_JS, /createElement/);
+  assert.match(WIDGET_JS, /\.textContent\s*=/);
+  assert.doesNotMatch(WIDGET_JS, /\.(mp3|ogg|wav)\b/i);
+  assert.match(WIDGET_JS, /AudioContext/);
+});
+
+test('call-widget.css is plain CSS: no import, no url(), no outside resource', () => {
+  const widgetCss = read('call-widget.css');
+  assert.doesNotMatch(widgetCss, /@import|url\(/);
+  assert.match(widgetCss, /\.ariful-cw\b/);
+});
+
+test('every call error code logic.js knows has Bengali words in softphone.js', () => {
+  const block = /errors:\s*\{([\s\S]*?)\n    \}/.exec(SOFTPHONE_JS);
+  assert.ok(block, 'errors table not found in softphone.js');
+  const worded = new Set([...block[1].matchAll(/^\s*([a-z_]+):\s*'/gm)].map((m) => m[1]));
+  for (const code of ['calling_disabled', 'no_call_permission', 'mic_denied', 'mic_missing', 'call_in_progress', 'bad_state', 'bad_sdp', 'too_many_streams', 'internal_error']) {
+    assert.ok(worded.has(code), `softphone.js has no Bengali text for "${code}"`);
+  }
 });
 
 test('every id panel.js looks up exists in index.html', () => {

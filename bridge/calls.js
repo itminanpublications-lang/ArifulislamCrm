@@ -110,6 +110,7 @@ CREATE TABLE IF NOT EXISTS calls (
   status          TEXT NOT NULL,
   account_id      INTEGER,
   conversation_id INTEGER,
+  inbox_id        INTEGER,
   wa_key          TEXT,
   agent_uid       TEXT,
   created_at      INTEGER NOT NULL,
@@ -143,6 +144,10 @@ function createCalls({
   if (file !== ':memory:') fs.mkdirSync(path.dirname(file), { recursive: true });
   const db = new DatabaseSync(file);
   db.exec(SCHEMA);
+  // a database made before the account-wide event stream has no inbox_id yet
+  if (!db.prepare('PRAGMA table_info(calls)').all().some((column) => column.name === 'inbox_id')) {
+    db.exec('ALTER TABLE calls ADD COLUMN inbox_id INTEGER');
+  }
 
   const emitter = new EventEmitter();
   emitter.setMaxListeners(200);
@@ -184,6 +189,7 @@ function createCalls({
       id: call.id,
       account_id: call.account_id,
       conversation_id: call.conversation_id,
+      inbox_id: call.inbox_id ?? null,
       direction: call.direction === 'USER_INITIATED' ? 'incoming' : 'outgoing',
       status: call.status,
       agent: call.agent_uid || null,
@@ -223,11 +229,12 @@ function createCalls({
 
   function insert({ id, direction, status, conversation, waId, agentUid }) {
     const at = now();
-    select(`INSERT OR IGNORE INTO calls (id, direction, status, account_id, conversation_id, wa_key, agent_uid, created_at, updated_at)
-            VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`).run(
+    select(`INSERT OR IGNORE INTO calls (id, direction, status, account_id, conversation_id, inbox_id, wa_key, agent_uid, created_at, updated_at)
+            VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`).run(
       id, direction, status,
       conversation ? conversation.accountId : null,
       conversation ? conversation.conversationId : null,
+      conversation ? conversation.inboxId ?? null : null,
       waId ? keyFor(conversation ? conversation.accountId : accountId, waId) : null,
       agentUid || null, at, at
     );

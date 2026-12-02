@@ -77,6 +77,22 @@
             </div>
           </div>
           <p id="wa-call-hint" class="hint"></p>
+
+          <!-- WhatsApp Call (softphone). Hidden unless the bridge says calling is on and the
+               softphone script is loaded. The call itself runs in softphone.js (WebRTC). -->
+          <div id="wa-soft" class="wa-soft" hidden>
+            <h3 id="h-wa-soft">WhatsApp কল</h3>
+            <p id="wa-soft-status" class="badge"></p>
+            <p id="wa-soft-timer" class="soft-timer"></p>
+            <p id="wa-soft-error" class="soft-error" role="alert"></p>
+            <button id="wa-soft-start" type="button" class="btn primary">WhatsApp কল করুন</button>
+            <div class="row soft-row">
+              <button id="wa-soft-mute" type="button" class="btn" hidden>মিউট</button>
+              <button id="wa-soft-hangup" type="button" class="btn warn" hidden>কল শেষ করুন</button>
+              <button id="wa-soft-ok" type="button" class="btn" hidden>ঠিক আছে</button>
+            </div>
+            <p id="wa-soft-hint" class="hint"></p>
+          </div>
         </div>
 
         <div id="contact-links" class="links"></div>
@@ -88,6 +104,7 @@
   </main>
 
   <script src="logic.js"></script>
+  <script src="softphone.js"></script>
   <script src="panel.js"></script>
 </body>
 </html>

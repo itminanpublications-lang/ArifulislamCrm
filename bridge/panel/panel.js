@@ -74,6 +74,12 @@
       '২৪ ঘণ্টা পার হয়ে গেছে, তাই আগে থেকে অনুমোদিত template দিয়ে অনুরোধ যাবে। একই ক্রেতাকে একদিনে একবারের বেশি পাঠানো যায় না। পাঠাবেন?',
     callHint:
       'এখান থেকে এখনো WhatsApp কল করা যায় না। শুধু অনুমতি চাওয়া আর তার অবস্থা দেখা যায়। কল করতে নিচের সাধারণ ফোন কল ব্যবহার করুন।',
+    softNeedsPermission: 'কল করতে আগে ক্রেতার কল-অনুমতি লাগবে।',
+    softOtherConversation: 'অন্য একটি কনভারসেশনে কল চলছে।',
+    softMicHint: 'কল করতে ব্রাউজার মাইক্রোফোনের অনুমতি চাইবে।',
+    softMute: 'মিউট',
+    softUnmute: 'মিউট বন্ধ করুন',
+    softTitle: 'WhatsApp কল',
     callSent: 'কল-অনুমতির অনুরোধ পাঠানো হয়েছে। ক্রেতা উত্তর দিলে "রিফ্রেশ" চেপে অবস্থা দেখুন।',
     callMetaUnavailable: 'Meta থেকে অবস্থা আনা যায়নি; শুধু এই সিস্টেমের সীমা দেখে সিদ্ধান্ত হচ্ছে।',
     callBlocked: {
@@ -177,7 +183,16 @@
     waCallConfirmText: $('wa-call-confirm-text'),
     waCallConfirmGo: $('wa-call-confirm-go'),
     waCallConfirmCancel: $('wa-call-confirm-cancel'),
-    waCallHint: $('wa-call-hint')
+    waCallHint: $('wa-call-hint'),
+    waSoft: $('wa-soft'),
+    waSoftStatus: $('wa-soft-status'),
+    waSoftTimer: $('wa-soft-timer'),
+    waSoftError: $('wa-soft-error'),
+    waSoftStart: $('wa-soft-start'),
+    waSoftMute: $('wa-soft-mute'),
+    waSoftHangup: $('wa-soft-hangup'),
+    waSoftOk: $('wa-soft-ok'),
+    waSoftHint: $('wa-soft-hint')
   };
 
   const state = {
@@ -193,6 +208,10 @@
     // the bridge's answer about WhatsApp call permission, or null (feature off,
     // not a WhatsApp conversation, or the bridge did not answer: show nothing)
     callPerm: null,
+    // WhatsApp call from the browser (softphone.js): { controller, shared, stop, unsub } once the bridge said
+    // calls are on for this conversation, else null (the panel then looks as it did before)
+    soft: null,
+    softKey: '',
     busy: false,
     // true while the agent has typed something that is not saved yet; a
     // context message from the dashboard must not overwrite it
@@ -289,6 +308,7 @@
     els.followNote.disabled = state.busy;
     els.waCallRequest.disabled = state.busy || !callRequestAllowed();
     document.getElementById('app').classList.toggle('busy', state.busy);
+    renderSoftphone();
   }
 
   function renderStages() {
@@ -416,7 +436,7 @@
     els.waCallHint.textContent = [
       callBlockedText(view),
       view.metaUnavailable ? TEXT.callMetaUnavailable : '',
-      TEXT.callHint
+      state.soft ? '' : TEXT.callHint
     ].filter(Boolean).join(' ');
     els.waCallRequest.disabled = state.busy || !view.canRequest;
   }
@@ -654,6 +674,7 @@
     const ctx = state.ctx;
     if (!ctx || !L.supportsCallPermission(ctx.channel)) {
       state.callPerm = null;
+      ensureSoft();
       renderCallPermission();
       return;
     }
@@ -670,6 +691,7 @@
     }
     if (!stillCurrent(ctx)) return;
     state.callPerm = view && view.enabled ? view : null;
+    ensureSoft();
     renderCallPermission();
     applyBusy();
   }
@@ -708,6 +730,111 @@
       setStatus('ok', TEXT.callSent);
       await loadCallPermission();
     });
+  }
+
+  // --- WhatsApp call from the browser: the softphone (softphone.js does the audio) -----------
+
+  function softCapable() {
+    return Boolean(window.ArifulSoftphone && state.ctx && L.supportsCallPermission(state.ctx.channel));
+  }
+
+  function stopSoft() {
+    const soft = state.soft;
+    state.soft = null;
+    state.softKey = '';
+    if (!soft) return;
+    try { if (soft.unsub) soft.unsub(); } catch { /* ignore */ }
+    try { soft.stop(); } catch { /* ignore */ }
+  }
+
+  // Only when the bridge said calls are on for this conversation does the softphone start.
+  function ensureSoft() {
+    const ctx = state.ctx;
+    const wanted = softCapable() && Boolean(state.callPerm && state.callPerm.enabled);
+    if (!wanted) {
+      stopSoft();
+      renderSoftphone();
+      return;
+    }
+    const key = `${ctx.accountId}:${ctx.conversationId}`;
+    if (state.soft && state.softKey === key) {
+      renderSoftphone();
+      return;
+    }
+    stopSoft();
+    try {
+      const soft = window.ArifulSoftphone.connectPanel({
+        accountId: ctx.accountId,
+        conversationId: ctx.conversationId
+      });
+      soft.unsub = soft.controller.subscribe(() => renderSoftphone());
+      state.soft = soft;
+      state.softKey = key;
+    } catch {
+      state.soft = null;
+    }
+    renderSoftphone();
+  }
+
+  function softCanCall() {
+    const view = state.callPerm;
+    return Boolean(view && view.enabled && (view.status === 'temporary' || view.status === 'permanent'));
+  }
+
+  function renderSoftphone() {
+    const soft = state.soft;
+    const show = Boolean(soft && softCapable());
+    els.waSoft.hidden = !show;
+    if (!show) return;
+
+    const ST = window.ArifulSoftphone.TEXT;
+    const call = soft.controller.getState();
+    const ctx = state.ctx;
+    const here = !call.conversationId || (ctx && call.conversationId === ctx.conversationId);
+    const busy = soft.controller.isBusy();
+    const ended = call.phase === 'ended';
+    const failed = call.phase === 'error';
+
+    let status = ST.phase[call.phase] || '';
+    if (ended) status = ST.ended[call.endedBy] || ST.phase.ended;
+    els.waSoftStatus.className = `badge ${busy && call.phase === 'connected' ? 'permanent' : ''}`.trim();
+    els.waSoftStatus.textContent = here ? status : TEXT.softOtherConversation;
+    els.waSoftTimer.textContent = here && (call.phase === 'connected' || ended) && call.seconds > 0 ? L.formatTimer(call.seconds) : '';
+    els.waSoftError.textContent = here && failed && call.error ? call.error.message : '';
+
+    els.waSoftStart.hidden = busy || ended;
+    els.waSoftStart.disabled = state.busy || !softCanCall();
+    els.waSoftMute.hidden = !(busy && here && call.phase === 'connected');
+    els.waSoftMute.textContent = call.muted ? TEXT.softUnmute : TEXT.softMute;
+    els.waSoftHangup.hidden = !(busy && here && call.phase !== 'incoming');
+    els.waSoftOk.hidden = !(ended || failed);
+    els.waSoftMute.disabled = false;
+    els.waSoftHangup.disabled = false;
+    els.waSoftOk.disabled = false;
+
+    let hint = '';
+    if (!busy && !softCanCall()) hint = TEXT.softNeedsPermission;
+    else if (!busy) hint = TEXT.softMicHint;
+    els.waSoftHint.textContent = hint;
+  }
+
+  function onSoftStart() {
+    const soft = state.soft;
+    const ctx = state.ctx;
+    if (!soft || !ctx || !softCanCall()) return;
+    soft.controller.start({ accountId: ctx.accountId, conversationId: ctx.conversationId });
+  }
+
+  function onSoftMute() {
+    if (state.soft) state.soft.controller.toggleMute();
+  }
+
+  function onSoftHangup() {
+    if (state.soft) state.soft.controller.hangup();
+  }
+
+  function onSoftOk() {
+    if (state.soft) state.soft.controller.reset();
   }
 
   function requestContext() {
@@ -791,6 +918,10 @@
     els.waCallRequest.addEventListener('click', onCallRequest);
     els.waCallConfirmGo.addEventListener('click', onCallSend);
     els.waCallConfirmCancel.addEventListener('click', onCallCancel);
+    els.waSoftStart.addEventListener('click', onSoftStart);
+    els.waSoftMute.addEventListener('click', onSoftMute);
+    els.waSoftHangup.addEventListener('click', onSoftHangup);
+    els.waSoftOk.addEventListener('click', onSoftOk);
 
     window.addEventListener('message', onMessage);
 

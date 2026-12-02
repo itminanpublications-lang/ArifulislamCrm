@@ -58,6 +58,12 @@ function reset() {
     chatwootStatus: 200,
     conversations: { 42: conversationBody(), 43: conversationBody({ id: 43 }) },
     notes: [],
+    inboxes: [
+      { id: 3, channel_type: 'Channel::Whatsapp' },
+      { id: 5, channel_type: 'Channel::Whatsapp' },
+      { id: 9, channel_type: 'Channel::Api' }
+    ],
+    inboxesStatus: 200,
     permission: { ok: true, permission: { status: 'temporary', expiresAt: 1800000000, canRequest: true, canCall: true, limits: [] } },
     metaCalls: [],
     metaResult: null,
@@ -76,7 +82,7 @@ function reset() {
     file: ':memory:',
     now: () => state.clock,
     ringSeconds: 30,
-    resolveConversation: async (waId) => (waId === DIGITS ? { accountId: 1, conversationId: 42 } : null),
+    resolveConversation: async (waId) => (waId === DIGITS ? { accountId: 1, conversationId: 42, inboxId: 3 } : null),
     postNote: async (conversationId, text) => { state.notes.push({ conversationId, text }); },
     log: () => {}
   });
@@ -91,6 +97,9 @@ function makeApi(overrides = {}) {
       const body = state.conversations[id];
       return body ? { status: 200, body } : { status: 404, body: null };
     },
+    getInboxesAsAgent: async () => (
+      state.inboxesStatus === 200 ? { status: 200, body: { payload: state.inboxes } } : { status: state.inboxesStatus, body: null }
+    ),
     postPrivateNote: async () => {}
   };
   return createPanelApi({
@@ -612,4 +621,116 @@ test('the panel API status holds the call counters and no secret', () => {
   assert.equal(status.calls.limits.agentPerHour, 20);
   assert.equal(JSON.stringify(status).includes('secret-'), false);
   assert.equal(JSON.stringify(status).includes('token-for-tests-123'), false);
+});
+
+// --- the account-wide stream and the config without a conversation (the call widget) -------------
+
+function openAccountStream(query = 'account_id=1', headers = AGENT) {
+  return new Promise((resolve, reject) => {
+    const req = http.get({ host: '127.0.0.1', port, path: `${BASE}/stream?${query}`, headers }, (res) => {
+      const stream = { res, req, text: '', status: res.statusCode, headers: res.headers };
+      res.setEncoding('utf8');
+      res.on('data', (chunk) => { stream.text += chunk; });
+      resolve(stream);
+    });
+    req.on('error', reject);
+  });
+}
+
+test('the config can be read with no conversation (the widget does not know one)', async () => {
+  const answer = await get('config', 'account_id=1');
+  assert.equal(answer.status, 200);
+  assert.equal(answer.json.enabled, true);
+  assert.deepEqual(answer.json.iceServers, [{ urls: 'stun:stun.example.org:3478' }]);
+});
+
+test('the config with no conversation is still refused for another account, and with calling off says so', async () => {
+  const wrong = await get('config', 'account_id=2');
+  assert.equal(wrong.status, 400);
+  assert.equal(wrong.json.error, 'wrong_account');
+
+  const off = makeApi({
+    config: wa.configFromEnv({ WHATSAPP_CALLS_ENABLED: 'true', WHATSAPP_ACCESS_TOKEN: 'token-for-tests-123', WHATSAPP_PHONE_NUMBER_ID: '123456789012345' })
+  });
+  useApi(off);
+  assert.deepEqual((await get('config', 'account_id=1')).json, { enabled: false, calling: false });
+});
+
+test('the account stream: SSE, a hello with the live calls of the agent\'s WhatsApp inboxes, then call events', async () => {
+  await incomingCall();
+  const stream = await openAccountStream();
+  try {
+    assert.equal(stream.status, 200);
+    assert.match(stream.headers['content-type'], /^text\/event-stream/);
+    await until(() => stream.text.includes('event: hello'), 'the hello');
+    const hello = JSON.parse(stream.text.split('\n\n').find((p) => p.startsWith('event: hello')).split('\n')[1].slice(6));
+    assert.equal(hello.enabled, true);
+    assert.equal(hello.calls.length, 1);
+    assert.equal(hello.calls[0].call.id, CALL_ID);
+    assert.equal(hello.calls[0].offer, OFFER);
+    assert.equal(stream.text.includes(DIGITS), false, 'no phone number on the wire');
+
+    await state.calls.handleWebhookEvent(endEvent(CALL_ID));
+    await until(() => stream.text.includes('event: call'), 'a call event');
+  } finally {
+    stream.req.destroy();
+  }
+});
+
+test('the account stream skips calls of inboxes the agent cannot see, and of other numbers', async () => {
+  state.inboxes = [{ id: 5, channel_type: 'Channel::Whatsapp' }, { id: 9, channel_type: 'Channel::Api' }];
+  const stream = await openAccountStream();
+  try {
+    await until(() => stream.text.includes('event: hello'), 'the hello');
+    await incomingCall(); // inbox 3: not in this agent's list
+    await new Promise((resolve) => setTimeout(resolve, 80));
+    assert.equal(stream.text.includes('event: call'), false);
+    const hello = JSON.parse(stream.text.split('\n\n').find((p) => p.startsWith('event: hello')).split('\n')[1].slice(6));
+    assert.deepEqual(hello.calls, []);
+  } finally {
+    stream.req.destroy();
+  }
+});
+
+test('WHATSAPP_INBOX_ID narrows the account stream to the one inbox', async () => {
+  state.inboxes = [{ id: 5, channel_type: 'Channel::Whatsapp' }];
+  const stream = await openAccountStream();
+  try {
+    await until(() => stream.text.includes('event: hello'), 'the hello');
+    await incomingCall(); // inbox 3 is the configured one, but this agent has only inbox 5
+    await new Promise((resolve) => setTimeout(resolve, 80));
+    assert.equal(stream.text.includes('event: call'), false);
+  } finally {
+    stream.req.destroy();
+  }
+});
+
+test('the account stream is checked: no login, a rejected session, another account, calling off', async () => {
+  const noLogin = await openAccountStream('account_id=1', {});
+  assert.equal(noLogin.status, 401);
+  noLogin.req.destroy();
+
+  state.inboxesStatus = 401;
+  const rejected = await openAccountStream();
+  assert.equal(rejected.status, 401);
+  rejected.req.destroy();
+  state.inboxesStatus = 200;
+
+  const wrong = await openAccountStream('account_id=2');
+  assert.equal(wrong.status, 400);
+  wrong.req.destroy();
+
+  useApi(makeApi({
+    config: wa.configFromEnv({ WHATSAPP_CALLS_ENABLED: 'true', WHATSAPP_ACCESS_TOKEN: 'token-for-tests-123', WHATSAPP_PHONE_NUMBER_ID: '123456789012345' })
+  }));
+  const off = await openAccountStream();
+  assert.equal(off.status, 403);
+  off.req.destroy();
+});
+
+test('the inbox list failing is a bad gateway, not an empty stream', async () => {
+  state.inboxesStatus = 500;
+  const stream = await openAccountStream();
+  assert.equal(stream.status, 502);
+  stream.req.destroy();
 });

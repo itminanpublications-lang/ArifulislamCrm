@@ -70,7 +70,11 @@ function createCallRoutes({ config, client, chatwoot, calls, send, fail, log = (
 
   // Checks everything that is the same for every call route. Returns null after sending the
   // refusal, or { session, conversationId, conv, waId, input }.
-  async function gate(req, res, url, { allowOff = false } = {}) {
+  //   conversation: true   a conversation is required (the default)
+  //   conversation: 'optional'  checked when conversation_id is given, otherwise only the account
+  //   conversation: false  no conversation: the agent's WhatsApp inboxes are read from Chatwoot
+  //                        and returned as ctx.inboxIds (for the account-wide stream)
+  async function gate(req, res, url, { allowOff = false, conversation = true } = {}) {
     if (!config.calling) {
       if (allowOff && req.method === 'GET') {
         send(res, 200, { enabled: false, calling: false });
@@ -99,6 +103,32 @@ function createCallRoutes({ config, client, chatwoot, calls, send, fail, log = (
         return null;
       }
       input = body.value;
+    }
+
+    const given = input.conversation_id !== undefined && input.conversation_id !== null && input.conversation_id !== '';
+    const wantsConversation = conversation === true || (conversation === 'optional' && given);
+
+    if (!wantsConversation) {
+      if (toPositiveInt(input.account_id) !== chatwoot.ACCOUNT_ID) {
+        fail(res, 400, 'wrong_account');
+        return null;
+      }
+      const inboxes = await chatwoot.getInboxesAsAgent(session);
+      if (inboxes.status === 401 || inboxes.status === 403) {
+        fail(res, 401, 'session_rejected');
+        return null;
+      }
+      const list = inboxes.body && Array.isArray(inboxes.body.payload) ? inboxes.body.payload : null;
+      if (inboxes.status !== 200 || !list) {
+        fail(res, 502, 'chatwoot_unreachable');
+        return null;
+      }
+      let ids = list
+        .filter((inbox) => inbox && inbox.channel_type === 'Channel::Whatsapp')
+        .map((inbox) => toPositiveInt(inbox.id))
+        .filter(Boolean);
+      if (config.inboxId !== null) ids = ids.filter((id) => id === config.inboxId);
+      return { session, inboxIds: new Set(ids), input };
     }
 
     const conversationId = toPositiveInt(input.conversation_id);
@@ -162,7 +192,9 @@ function createCallRoutes({ config, client, chatwoot, calls, send, fail, log = (
   // --- GET -----------------------------------------------------------------------------------------
 
   async function getConfig(req, res, url) {
-    const ctx = await gate(req, res, url, { allowOff: true });
+    // With a conversation_id the panel asks for ITS conversation; the always-on call widget
+    // asks with the account only.
+    const ctx = await gate(req, res, url, { allowOff: true, conversation: 'optional' });
     if (!ctx) return undefined;
     return send(res, 200, {
       enabled: true,
@@ -179,11 +211,30 @@ function createCallRoutes({ config, client, chatwoot, calls, send, fail, log = (
     return send(res, 200, { enabled: true, ...snapshot(calls.activeForConversation(ctx.conversationId)) });
   }
 
+  // One conversation's calls.
   async function getEvents(req, res, url) {
     const ctx = await gate(req, res, url);
     if (!ctx) return undefined;
+    return openStream(req, res, ctx.session.uid, {
+      hello: { enabled: true, ...snapshot(calls.activeForConversation(ctx.conversationId)) },
+      accept: (call) => call.conversation_id === ctx.conversationId && call.account_id === chatwoot.ACCOUNT_ID
+    });
+  }
 
-    const uid = ctx.session.uid;
+  // Every call of the agent's WhatsApp inboxes (what the always-on call widget listens to).
+  // The inboxes are read from Chatwoot with the agent's own session when the stream opens; a
+  // stream lasts 30 minutes, then the widget reconnects and they are read again.
+  async function getStream(req, res, url) {
+    const ctx = await gate(req, res, url, { conversation: false });
+    if (!ctx) return undefined;
+    const mine = (call) => call.account_id === chatwoot.ACCOUNT_ID && ctx.inboxIds.has(call.inbox_id);
+    return openStream(req, res, ctx.session.uid, {
+      hello: { enabled: true, calls: calls.active().filter(mine).map((row) => snapshot(row)) },
+      accept: (call) => mine(call)
+    });
+  }
+
+  function openStream(req, res, uid, { hello, accept }) {
     if ((streams.get(uid) || 0) >= MAX_STREAMS_PER_AGENT) return fail(res, 429, 'too_many_streams');
     streams.set(uid, (streams.get(uid) || 0) + 1);
 
@@ -197,10 +248,10 @@ function createCallRoutes({ config, client, chatwoot, calls, send, fail, log = (
 
     const write = (name, data) => res.write(`event: ${name}\ndata: ${JSON.stringify(data)}\n\n`);
     res.write('retry: 3000\n\n');
-    write('hello', { enabled: true, ...snapshot(calls.activeForConversation(ctx.conversationId)) });
+    write('hello', hello);
 
     const onCall = (payload) => {
-      if (payload.call.conversation_id !== ctx.conversationId || payload.call.account_id !== chatwoot.ACCOUNT_ID) return;
+      if (!accept(payload.call)) return;
       write('call', payload);
     };
     calls.emitter.on('call', onCall);
@@ -254,7 +305,7 @@ function createCallRoutes({ config, client, chatwoot, calls, send, fail, log = (
 
       calls.startOutgoing({
         callId: result.callId,
-        conversation: { accountId: chatwoot.ACCOUNT_ID, conversationId: ctx.conversationId },
+        conversation: { accountId: chatwoot.ACCOUNT_ID, conversationId: ctx.conversationId, inboxId: ctx.conv.inboxId },
         waId: ctx.waId,
         agentUid: uid
       });
@@ -306,7 +357,7 @@ function createCallRoutes({ config, client, chatwoot, calls, send, fail, log = (
     reject: (req, res, url) => act('reject', req, res, url),
     terminate: (req, res, url) => act('terminate', req, res, url)
   };
-  const GET_ROUTES = { config: getConfig, active: getActive, events: getEvents };
+  const GET_ROUTES = { config: getConfig, active: getActive, events: getEvents, stream: getStream };
 
   async function handle(req, res, url) {
     const name = url.pathname.slice(BASE.length + 1);

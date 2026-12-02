@@ -31,6 +31,9 @@
   // The bridge's WhatsApp call-permission API (bridge/panel-api.js).
   const CALL_PERMISSION_PATH = '/panel/api/whatsapp/call-permission';
 
+  // The bridge's WhatsApp calling API (bridge/panel-calls.js).
+  const CALLS_PATH = '/panel/api/whatsapp/calls';
+
   const ORDER_VALUE_MAX = 1000000000;
   const FOLLOW_UP_NOTE_MAX = 500;
   const DEFAULT_LABEL_COLOR = '#1f93ff'; // Chatwoot's own default label colour
@@ -244,12 +247,61 @@
   // origin), not to Chatwoot: /panel/api/whatsapp/call-permission. The bridge
   // checks the same session headers against Chatwoot and takes the customer's
   // number from Chatwoot; the browser never sends a number.
+  function callId(value) {
+    if (typeof value !== 'string' || !/^wacid\.[A-Za-z0-9+/=_-]{4,200}$/.test(value)) throw new Error('invalid call id');
+    return value;
+  }
+
+  function callSdp(value) {
+    if (typeof value !== 'string' || value.length < 20 || value.length > 16384 || !value.startsWith('v=0')) throw new Error('invalid sdp');
+    return value;
+  }
+
   function buildRequest(operation, args) {
     const a = args || {};
     const accountId = idOf('account id', a.accountId);
     const account = `/api/v1/accounts/${accountId}`;
 
     switch (operation) {
+      // --- WhatsApp calling (bridge/panel-calls.js). The browser names ids and SDPs only,
+      // never a phone number. conversationId is optional for the account-wide ones.
+      case 'callsConfig':
+      case 'callsActive':
+      case 'callsStream': {
+        const name = operation === 'callsConfig' ? 'config' : operation === 'callsActive' ? 'active' : 'stream';
+        const conversation = a.conversationId === undefined || a.conversationId === null ? '' : `&conversation_id=${idOf('conversation id', a.conversationId)}`;
+        if (operation === 'callsActive' && !conversation) throw new Error('invalid conversation id');
+        // with a conversation the stream is that conversation's, otherwise the whole account's
+        const path = operation === 'callsStream' && conversation ? 'events' : name;
+        return { method: 'GET', path: `${CALLS_PATH}/${path}?account_id=${accountId}${conversation}` };
+      }
+
+      case 'callsStart':
+        return {
+          method: 'POST',
+          path: `${CALLS_PATH}/start`,
+          body: { account_id: accountId, conversation_id: idOf('conversation id', a.conversationId), sdp_offer: callSdp(a.sdp) }
+        };
+
+      case 'callsPreAccept':
+      case 'callsAccept':
+        return {
+          method: 'POST',
+          path: `${CALLS_PATH}/${operation === 'callsAccept' ? 'accept' : 'pre_accept'}`,
+          body: { account_id: accountId, conversation_id: idOf('conversation id', a.conversationId), call_id: callId(a.callId), sdp_answer: callSdp(a.sdp) }
+        };
+
+      case 'callsReject':
+      case 'callsTerminate':
+        return {
+          method: 'POST',
+          path: `${CALLS_PATH}/${operation === 'callsReject' ? 'reject' : 'terminate'}`,
+          body: { account_id: accountId, conversation_id: idOf('conversation id', a.conversationId), call_id: callId(a.callId) }
+        };
+
+      case 'conversationShow':
+        return { method: 'GET', path: `${account}/conversations/${idOf('conversation id', a.conversationId)}` };
+
       case 'callPermissionStatus':
         return {
           method: 'GET',
@@ -572,8 +624,53 @@
     'window_closed', 'rate_limited', 'in_progress', 'uncallable', 'old_app', 'not_allowed_recipient',
     'calling_not_enabled', 'messaging_limit', 'not_available', 'quality', 'meta_auth', 'meta_error',
     'chatwoot_unreachable', 'chatwoot_mismatch', 'bad_request', 'invalid_parameter', 'internal_error',
-    'too_large', 'bad_content_type', 'network'
+    'too_large', 'bad_content_type', 'network',
+    // calling
+    'calling_disabled', 'call_in_progress', 'customer_limit', 'meta_unavailable', 'call_not_found',
+    'bad_state', 'bad_sdp', 'too_many_streams', 'no_call_permission', 'calling_limit'
   ];
+
+  // --- calling: the event stream and the timer ------------------------------------------------
+
+  // Server-Sent Events text -> frames. `buffer` is everything received so far; the result is
+  // the complete frames [{ event, data }] (data parsed from JSON, frames that are not JSON are
+  // skipped) and the unfinished rest to keep for the next chunk. Comments (": ping") and
+  // "retry:" lines are ignored.
+  function parseSse(buffer) {
+    const text = String(buffer || '').replace(/\r\n/g, '\n');
+    const parts = text.split('\n\n');
+    const rest = parts.pop();
+    const frames = [];
+    for (const part of parts) {
+      let event = 'message';
+      const data = [];
+      for (const line of part.split('\n')) {
+        if (line === '' || line.charAt(0) === ':') continue;
+        const colon = line.indexOf(':');
+        const field = colon < 0 ? line : line.slice(0, colon);
+        const value = colon < 0 ? '' : line.slice(colon + 1).replace(/^ /, '');
+        if (field === 'event') event = value;
+        else if (field === 'data') data.push(value);
+      }
+      if (data.length === 0) continue;
+      try {
+        frames.push({ event, data: JSON.parse(data.join('\n')) });
+      } catch {
+        // not JSON: not ours
+      }
+    }
+    return { frames, rest };
+  }
+
+  // Seconds -> "m:ss", or "h:mm:ss" from one hour.
+  function formatTimer(seconds) {
+    const total = Math.max(0, Math.floor(Number(seconds) || 0));
+    const h = Math.floor(total / 3600);
+    const m = Math.floor((total % 3600) / 60);
+    const s = total % 60;
+    const two = (n) => String(n).padStart(2, '0');
+    return h > 0 ? `${h}:${two(m)}:${two(s)}` : `${m}:${two(s)}`;
+  }
 
   // A failed bridge call -> a code the panel turns into words. The bridge's own
   // code wins; otherwise the HTTP status decides (0 = no answer at all).
@@ -601,6 +698,10 @@
 
   return {
     CALL_PERMISSION_PATH,
+    CALLS_PATH,
+    CALL_ERROR_CODES,
+    parseSse,
+    formatTimer,
     supportsCallPermission,
     describeCallPermission,
     describeCallError,

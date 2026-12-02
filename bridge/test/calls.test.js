@@ -139,7 +139,7 @@ test('an incoming call is stored as ringing, linked to its conversation, and ann
   assert.equal(seen.length, 1);
   assert.equal(seen[0].kind, 'connect');
   assert.equal(seen[0].offer, SDP_OFFER);
-  assert.deepEqual(seen[0].call, { id: ID, account_id: 1, conversation_id: 42, direction: 'incoming', status: 'ringing', agent: null, created_at: row.created_at, started_at: null, ended_at: null, duration: null });
+  assert.deepEqual(seen[0].call, { id: ID, account_id: 1, conversation_id: 42, inbox_id: null, direction: 'incoming', status: 'ringing', agent: null, created_at: row.created_at, started_at: null, ended_at: null, duration: null });
   assert.equal(store.activeForConversation(42).id, ID);
 });
 

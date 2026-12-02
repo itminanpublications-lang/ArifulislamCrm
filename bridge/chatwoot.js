@@ -211,10 +211,10 @@ async function findWhatsappConversation(waId, inboxId = null) {
     for (const conversation of (list && list.payload) || []) {
       if (inboxId && conversation.inbox_id !== inboxId) continue;
       const at = Number(conversation.last_activity_at || conversation.timestamp || 0);
-      if (!best || at > best.at) best = { conversationId: conversation.id, at };
+      if (!best || at > best.at) best = { conversationId: conversation.id, inboxId: conversation.inbox_id ?? null, at };
     }
   }
-  return best ? { accountId: ACCOUNT_ID, conversationId: best.conversationId } : null;
+  return best ? { accountId: ACCOUNT_ID, conversationId: best.conversationId, inboxId: best.inboxId } : null;
 }
 
 // --- the logged-in agent's own session ---------------------------------------
@@ -261,6 +261,38 @@ async function getConversationAsAgent(session, conversationId, fetchImpl = fetch
   }
 }
 
+// The inboxes THIS agent may see, asked with the agent's own session headers (Chatwoot answers
+// with InboxPolicy::Scope: an agent gets the inboxes they belong to). Returns { status, body }
+// and never throws: 200 = ok, 401/403 = the session is not valid, 0 = Chatwoot not reachable.
+async function getInboxesAsAgent(session, fetchImpl = fetch) {
+  const headers = {
+    'access-token': session.accessToken,
+    client: session.client,
+    uid: session.uid,
+    'token-type': session.tokenType || 'Bearer',
+    accept: 'application/json'
+  };
+  if (session.expiry) headers.expiry = session.expiry;
+
+  const controller = new AbortController();
+  const timer = setTimeout(() => controller.abort(), TIMEOUT_MS);
+  try {
+    const res = await fetchImpl(`${BASE}${acc()}/inboxes`, { method: 'GET', headers, signal: controller.signal });
+    const text = await res.text();
+    let body = null;
+    try {
+      body = text ? JSON.parse(text) : null;
+    } catch {
+      body = null;
+    }
+    return { status: res.status, body };
+  } catch {
+    return { status: 0, body: null };
+  } finally {
+    clearTimeout(timer);
+  }
+}
+
 module.exports = {
   BASE,
   ACCOUNT_ID,
@@ -280,5 +312,6 @@ module.exports = {
   getInbox,
   findWhatsappConversation,
   getConversationAsAgent,
+  getInboxesAsAgent,
   updateContactCustomAttributes
 };

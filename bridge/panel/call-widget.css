@@ -1,0 +1,81 @@
+/* Incoming-call popup and call bar (call-widget.js). Fixed in the corner of every dashboard
+   page; nothing is drawn until a call arrives, and not at all when calling is off. */
+
+.ariful-cw {
+  position: fixed;
+  right: 16px;
+  bottom: 16px;
+  z-index: 2147483000;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  max-width: min(320px, calc(100vw - 32px));
+  font-family: system-ui, -apple-system, "Segoe UI", Roboto, "Noto Sans Bengali", sans-serif;
+}
+
+.ariful-cw-card {
+  box-sizing: border-box;
+  padding: 14px 16px;
+  border-radius: 12px;
+  background: #ffffff;
+  color: #1f2d3d;
+  border: 1px solid #d3dce6;
+  box-shadow: 0 8px 28px rgba(15, 23, 42, 0.28);
+}
+
+.ariful-cw-card[hidden] { display: none; }
+
+.ariful-cw-incoming { border-color: #25d366; box-shadow: 0 8px 28px rgba(37, 211, 102, 0.35); }
+.ariful-cw-incoming .ariful-cw-title { color: #128c4a; }
+
+.ariful-cw-title { margin: 0 0 2px; font-size: 12px; font-weight: 600; letter-spacing: 0.02em; }
+.ariful-cw-name { margin: 0 0 4px; font-size: 17px; font-weight: 700; overflow-wrap: anywhere; }
+.ariful-cw-note { margin: 0 0 8px; font-size: 12px; color: #5d6f82; }
+.ariful-cw-note:empty,
+.ariful-cw-error:empty,
+.ariful-cw-timer:empty { display: none; }
+.ariful-cw-timer { margin: 0 0 8px; font-size: 20px; font-variant-numeric: tabular-nums; }
+.ariful-cw-error { margin: 0 0 8px; font-size: 12px; color: #b42318; }
+
+.ariful-cw-row { display: flex; flex-wrap: wrap; gap: 8px; }
+
+.ariful-cw-btn {
+  flex: 1 1 0;
+  min-height: 36px;
+  padding: 6px 12px;
+  border: 1px solid #c3cfdb;
+  border-radius: 8px;
+  background: #f3f6f9;
+  color: #1f2d3d;
+  font: inherit;
+  font-size: 13px;
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.ariful-cw-btn:hover { background: #e7edf3; }
+.ariful-cw-btn:focus-visible { outline: 2px solid #1f93ff; outline-offset: 2px; }
+.ariful-cw-btn[hidden] { display: none; }
+.ariful-cw-accept { background: #25d366; border-color: #1fb457; color: #06361b; }
+.ariful-cw-accept:hover { background: #20c35e; }
+.ariful-cw-reject { background: #fdecea; border-color: #f2b8b0; color: #8a1c12; }
+.ariful-cw-reject:hover { background: #fadbd7; }
+
+@media (prefers-color-scheme: dark) {
+  .ariful-cw-card { background: #1b2430; color: #e8eef5; border-color: #33425a; }
+  .ariful-cw-note { color: #9fb0c3; }
+  .ariful-cw-error { color: #ff8a80; }
+  .ariful-cw-btn { background: #263346; border-color: #3a4a63; color: #e8eef5; }
+  .ariful-cw-btn:hover { background: #2f4059; }
+  .ariful-cw-reject { background: #4a2420; border-color: #7a3a33; color: #ffd7d3; }
+  .ariful-cw-incoming .ariful-cw-title { color: #6fe39c; }
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  .ariful-cw-incoming { animation: ariful-cw-pulse 1.6s ease-in-out infinite; }
+}
+
+@keyframes ariful-cw-pulse {
+  0%, 100% { transform: translateY(0); }
+  50% { transform: translateY(-3px); }
+}

@@ -12,19 +12,27 @@ database; applying it is a separate, deliberate step.
 
 Chatwoot's installation setting `DASHBOARD_SCRIPTS` is added as the last items of
 `<body>` on every dashboard page (not on sensitive pages such as the login
-token pages). Set it to these two lines, exactly:
+token pages). Set it to these four lines, exactly (the last two are the WhatsApp
+call widget, see the end of this file; it draws nothing unless calling is switched on):
 
 ```html
 <link rel="stylesheet" href="/panel/ui-tweaks.css">
 <script src="/panel/ui-tweaks.js" defer></script>
+<link rel="stylesheet" href="/panel/call-widget.css">
+<script src="/panel/call-widget.js" defer></script>
 ```
 
-Both are relative to the CRM's own address, so there is no domain to edit.
+All are relative to the CRM's own address, so there is no domain to edit.
 
 ### One way to set it (Rails console / runner, same style as `setup/part_c_branding.rb`)
 
 ```ruby
-value = %(<link rel="stylesheet" href="/panel/ui-tweaks.css">\n<script src="/panel/ui-tweaks.js" defer></script>)
+value = [
+  '<link rel="stylesheet" href="/panel/ui-tweaks.css">',
+  '<script src="/panel/ui-tweaks.js" defer></script>',
+  '<link rel="stylesheet" href="/panel/call-widget.css">',
+  '<script src="/panel/call-widget.js" defer></script>'
+].join("\n")
 config = InstallationConfig.find_or_initialize_by(name: 'DASHBOARD_SCRIPTS')
 config.value = value
 config.save!
@@ -94,3 +102,20 @@ source, and the tests use a small fake page. If the dashboard sends a
 Content-Security-Policy that blocks same-origin scripts, the script would not load;
 Chatwoot's own source sets none for the dashboard, but the live Caddy/proxy was not
 checked.
+
+## The WhatsApp call widget (`/panel/call-widget.js`)
+
+The second script is the always-on incoming-call widget. On every dashboard page it
+asks the bridge (`/panel/api/whatsapp/calls/config`, with the agent's own session)
+whether calling is on. If calling is off (`WHATSAPP_CALLS_ENABLED` is not `true`, the
+default), or the bridge is older, it stops and draws nothing at all.
+
+When calling is on it opens one event stream for the agent's WhatsApp inboxes and, for
+a ringing call, shows a popup with the caller's name and Accept / Reject buttons, plus
+a ringtone made with WebAudio (no sound file). Accept runs: pre-accept, the browser's
+WebRTC connection (microphone, Opus), then accept. Only one open tab answers a call
+(Web Locks, or a BroadcastChannel vote where those are missing). The Lead Panel's
+"WhatsApp call" button shares this widget's call, because a dashboard-app iframe may
+not be allowed to use the microphone.
+
+To take only the widget away, remove its two lines from the value above and reload.
