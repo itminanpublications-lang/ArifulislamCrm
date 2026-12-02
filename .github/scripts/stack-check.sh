@@ -152,6 +152,9 @@ expect_eq "GET /panel/api/whatsapp/call-permission reaches the bridge (feature o
   "$(curlc "$BASE/panel/api/whatsapp/call-permission?account_id=1&conversation_id=1")" '{"enabled":false}'
 panel_css="$(curlc -D - -o /dev/null "$BASE/panel/panel.css")"
 grep -qi '^content-type: text/css' <<<"$panel_css" || fail "/panel/panel.css is not text/css"
+for asset in call-widget.js softphone.js call-widget.css; do
+  expect_eq "GET /panel/$asset" "$(curlc -o /dev/null -w '%{http_code}' "$BASE/panel/$asset")" "200"
+done
 
 redirect="$(curlc -D - -o /dev/null "$BASE/panel")"
 echo "$redirect"
