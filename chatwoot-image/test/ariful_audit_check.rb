@@ -17,7 +17,11 @@ def check(name)
     false
   end
   puts "#{ok ? 'ok  ' : 'FAIL'} #{name}"
-  $failures << name unless ok
+  unless ok
+    $failures << name
+    $failures.last.concat(" [note: #{$note}]") if $note
+  end
+  $note = nil
 end
 
 def new_user(klass, name, password: nil)
@@ -180,8 +184,10 @@ check('filters: kind, user (email part) and dates') do
   s3, nobody = call(boss, user: 'nobody-at-all-xyz')
   s4, future = call(boss, from: (Date.today + 2).to_s)
   s5, today = call(boss, from: Date.today.to_s, to: Date.today.to_s)
-  puts "  filter statuses: #{[s1, s2, s3, s4, s5].inspect} bodies: #{[by_kind, by_user, nobody, future, today].map { |b| b.to_s[0, 80] }.inspect}"
-  puts "  by_kind=#{by_kind['events'].map { |e| e['kind'] }.uniq.inspect} by_user=#{by_user['events'].size} nobody=#{nobody['events'].size} future=#{future['events'].size} today=#{today['events'].size}"
+  $note = "statuses=#{[s1, s2, s3, s4, s5].inspect} bodies=#{[by_kind, by_user, nobody, future, today].map { |b| b.to_s[0, 80] }.inspect} " \
+          "by_kind=#{(by_kind['events'] || []).map { |e| e['kind'] }.uniq.inspect} by_user=#{(by_user['events'] || []).size} nobody=#{(nobody['events'] || []).size} " \
+          "future=#{(future['events'] || []).size} today=#{(today['events'] || []).size} date=#{Date.today} zone=#{Time.zone.name}"
+  puts "  #{$note}"
   by_kind['events'].map { |e| e['kind'] }.uniq == ['stage_changed'] && by_user['events'].any? && nobody['events'].empty? &&
     future['events'].empty? && today['events'].any?
 end
