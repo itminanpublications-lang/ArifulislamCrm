@@ -61,7 +61,7 @@ join(other_account, outsider, :administrator)
 
 URL = "/api/v1/accounts/#{account.id}/ariful/audit".freeze
 
-def call(user, params = {}, url: URL)
+def call(user, params = {}, url = URL)
   session = fresh_session
   headers = user ? { 'api_access_token' => user.access_token.token } : {}
   session.get(url, headers: headers, params: params)
