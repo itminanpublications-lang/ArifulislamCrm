@@ -27,3 +27,15 @@ Stage B2 + C (Super Admin), all under `app/` and `lib/` of the overlay:
 - `lib/ariful_crm/{super_admin_only,role_matrix,account_login,super_admin_navigation}.rb`.
 - `config/initializers/ariful_crm.rb` also adds the four routes (prepended, before Chatwoot's own).
 See `docs/super-admin-roles-and-login.md`.
+
+Stage D (image 4.20.2-ce.4: branding, Agents Level endpoint):
+- `lib/ariful_crm/branding.rb`: the product name (`ArifulCrm::Branding::NAME`) used by the Super Admin views.
+- `app/views/super_admin/application/{_brand,_standalone,_javascript,_help_link,_favicons}.html.erb`,
+  `app/views/layouts/super_admin/application.html.erb`, `app/views/super_admin/settings/{show,_upgrade_button_community}.html.erb`:
+  copies of Chatwoot's views with the Chatwoot name, GitHub/Discord/sales links, the support chat widget
+  and the "Switch to Enterprise edition" button removed. Each file starts with a note saying so.
+- `config/locales/zz_ariful_brand.en.yml`: the English texts of `en.yml` that say "Chatwoot", reworded.
+- `lib/ariful_crm/levels_api.rb` + `app/controllers/api/v1/accounts/ariful_levels_controller.rb` + two routes:
+  the Agents page "Level" dropdown saves here (administrators only, no migration). See `docs/agents-level-dropdown.md`.
+- The dashboard (Vue app) is NOT rebuilt: its text and paywall prompts are changed by `bridge/panel/*.js`
+  through DASHBOARD_SCRIPTS. See `docs/branding-coverage.md`.

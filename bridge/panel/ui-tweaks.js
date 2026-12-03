@@ -20,7 +20,10 @@
 //   * "Upgrade now" style buttons/links are found by their exact label; the
 //     smallest self-contained block around them (no form fields) is hidden.
 //   * Menu entries that point at paid-only pages, and links to chatwoot.com,
-//     are hidden (the CSS file does the same before the script runs).
+//     docs and GitHub, are hidden (the CSS file does the same before the script runs).
+//   * Paywall sentences with no button ("available on the Business plan", "ask your
+//     administrator to upgrade", ...) are found by their exact text (PAYWALL_STRINGS)
+//     and hidden. No enterprise feature is switched on by any of this.
 //
 // Pure helpers are exported on window.ArifulUiTweaks (and module.exports) so the
 // tests can run them against a small fake page.
@@ -34,6 +37,67 @@
   // The English locale's own sentences that contain "Chatwoot" and no markup or
   // placeholder (generated from Chatwoot v4.20.2's dashboard/i18n/locale/en).
   const KNOWN_STRINGS = [ "Audit Logs are trails for events and actions in a Chatwoot System.", "Captain fills parameters from the conversation. Captain does not see a parameter that Chatwoot fills, so a customer cannot change it.", "Chatwoot always sends this value.", "Chatwoot checks the new token with the server before it saves it.", "Chatwoot fills this with the email the customer verified with a one-time code.", "Chatwoot has no TwiML app for this number, so outbound calls cannot be placed.", "Chatwoot integrates with multiple tools and services to improve your team's efficiency. Explore the list below to configure your favorite apps.", "Chatwoot is checking number access and configuring your Meta webhook.", "Chatwoot is setting up the sign-in with the server. Its sign-in page opens in a moment.", "Chatwoot stores it encrypted. Every customer conversation uses this one sign-in, so the server sees calls as coming from your business.", "Chatwoot supports live-chat widgets, Facebook Messenger, WhatsApp, Emails, etc., as channels. If you want to build a custom channel, you can create it using the API channel. To get started, choose one of the channels below.", "Chatwoot will verify these credentials with Meta before applying any changes. If verification fails, the current configuration is left untouched.", "Choose or manage your Chatwoot plan securely in Shopify.", "Choose the provider you want to integrate with Chatwoot.", "Confirm the connection details before reconnecting this inbox. Chatwoot will verify the token, WABA, and phone number with Meta before applying changes.", "Customize the look and feel of your Chatwoot dashboard.", "Disconnect from Chatwoot", "Disconnecting removes the saved credentials from Chatwoot. Uninstall the app in Stripe to revoke its access there.", "Enter the email address you use to log in to Chatwoot to get the password reset instructions.", "Facebook inbox creation is temporarily unavailable due to an API-level issue on Meta’s side, not a problem with Chatwoot. We’re working closely with Meta to resolve it as quickly as possible.", "Filled by Chatwoot from the email the contact confirmed with a one-time code. Captain cannot see or change it in customer conversations.", "Follow these steps to prepare your Meta account and connect your number to Chatwoot.", "From the dropdown below, select the Facebook Page you want to connect to Chatwoot. You can also give a custom name to your inbox for better identification.", "Get started with Chatwoot", "If you previously pasted the Chatwoot snippet into your Shopify theme, remove it before enabling the app embed. In App embeds, turn on Chatwoot chat and save. Send a test message from your storefront and check that it arrives in the selected inbox.", "If you've lost access to both your authenticator app and backup codes, please reach out to Chatwoot support for assistance.", "Inbox setup for Facebook, Instagram, and WhatsApp is temporarily unavailable due to an API-level issue on Meta’s side, not a problem with Chatwoot. We’re working closely with Meta to resolve it as quickly as possible.", "Instagram inbox creation is temporarily unavailable due to an API-level issue on Meta’s side, not a problem with Chatwoot. We’re working closely with Meta to resolve it as quickly as possible.", "Instagram messaging is currently affected by an API-level issue on Meta’s side, not a problem with Chatwoot. Some messages or actions may be delayed or unavailable. We’re working closely with Meta to resolve it as quickly as possible.", "Live chat with Chatwoot", "Login to Chatwoot", "Made with Chatwoot", "PS: By signing in, we only get access to your Page's messages. Your private messages can never be accessed by Chatwoot.", "Powered by Chatwoot", "Provide a token with access to this WhatsApp Business Account when Chatwoot cannot retrieve its message templates. Chatwoot uses this token only for template synchronization.", "Review the Twilio account, sender and webhooks backing this inbox. Anything Chatwoot cannot receive is flagged here", "Set up Chatwoot for your Shopify store", "Sign a Data Processing Agreement between your organization and Chatwoot.", "This message was sent from the native app. Reply from Chatwoot to maintain the message window.", "Twilio has no webhook on this sender, so nothing reaches Chatwoot.", "Uh oh! We could not find any Chatwoot accounts. Please create a new account to continue.", "Unique identifier for Chatwoot as the Service Provider - Configure this in your IdP settings", "Upgrade to continue using Chatwoot", "Use webhooks to receive real-time events from your Chatwoot account.", "Webhook events provide you the realtime information about what's happening in your Chatwoot account. Please enter a valid URL to configure a callback.", "WhatsApp Embedded Signup is temporarily unavailable due to an API-level issue on Meta’s side, not a problem with Chatwoot. Manual setup works only for numbers already connected to WhatsApp Cloud API. Numbers using WhatsApp Business app coexistence are not supported in this flow yet. We’re working closely with Meta to resolve the issue as quickly as possible. Thanks for your patience.", "WhatsApp Embedded Signup is temporarily unavailable due to an API-level issue on Meta’s side, not a problem with Chatwoot. You can use manual setup for eligible Cloud API numbers. We’re working closely with Meta to resolve it as quickly as possible.", "Your Chatwoot subscription is billed and managed securely through Shopify.", "Your Slack workspace is now linked with Chatwoot. However, the integration is currently inactive. To activate the integration and connect a channel to Chatwoot, please click the button below. **Note:** If you are attempting to connect a private channel, add the Chatwoot app to the Slack channel before proceeding with this step.", "Your account has exceeded the usage limits, please upgrade your plan to continue using Chatwoot"];
+
+  // The English dashboard's paywall / upgrade sentences (keys with PAYWALL, UPGRADE, PAID_PLAN_NOTE, premium
+  // messages; generated from Chatwoot v4.20.2's dashboard/i18n/locale/en). Matched as the WHOLE text of an
+  // element, so a sentence typed by a customer or an agent inside a message is never touched.
+  const PAYWALL_STRINGS = [
+  "API access tokens are available on paid plans.",
+  "Add internal context to every CSAT response with review notes. Capture what really happened, spot patterns faster, and make better decisions from your feedback.",
+  "Automatically fill in a company's description, industry, size, location and social profiles from its domain. Available on the Business and Enterprise plans.",
+  "Campaign analytics is available on Business and Enterprise plans.",
+  "Campaign analytics is available on paid self-hosted plans.",
+  "Captain AI is only available in the Enterprise plans.",
+  "Captain Tools are only available in Business and Enterprise plans. Please upgrade to Business plan to use the feature.",
+  "Captain Tools are only available in the paid plans.",
+  "Captain is not available on the free plan, upgrade now to get access to assistants, copilot and more.",
+  "Captain is not available on the free plan.",
+  "Change or cancel your plan anytime.",
+  "Companies is not available on the free plan.",
+  "Contact your instance administrator to upgrade.",
+  "Create user-friendly self-service portals. Help your users to access the articles and get support 24/7. Please contact your administrator to enable this feature.",
+  "Create user-friendly self-service portals. Help your users to access the articles and get support 24/7. Upgrade your subscription to enable this feature.",
+  "Custom assignment policies are available on the Business plan",
+  "Enrich company profiles on the Business plan",
+  "Please reach out to your administrator for the upgrade.",
+  "Please upgrade to a paid plan to use this feature.",
+  "The SAML SSO feature is only available in the Enterprise plans.",
+  "The SLA feature is only available in the Business and Enterprise plans.",
+  "The SLA feature is only available in the paid plans.",
+  "The custom role feature is only available in the Business and Enterprise plans.",
+  "The custom role feature is only available in the paid plans.",
+  "The required conversation attributes feature is available on the Business and Enterprise plans.",
+  "The required conversation attributes feature is available on the paid plans.",
+  "The review notes feature is only available in the Business and Enterprise plans.",
+  "Unlock campaign analytics",
+  "Upgrade to a paid plan to access advanced features like audit logs, agent capacity, and more.",
+  "Upgrade to a paid plan to enforce required attributes before conversation resolution.",
+  "Upgrade to a paid plan to translate conversations with Captain or Google Translate.",
+  "Upgrade to access balanced assignment and agent capacity management.",
+  "Upgrade to add review notes",
+  "Upgrade to an Enterprise plan to access SAML single sign-on and other advanced security features.",
+  "Upgrade to continue using Chatwoot",
+  "Upgrade to create SLAs",
+  "Upgrade to create custom roles",
+  "Upgrade to enable SAML SSO",
+  "Upgrade to the Startups, Business, or Enterprise plan to use webhooks.",
+  "Upgrade to track campaign delivery, read status, and failed messages.",
+  "Upgrade to use Captain AI",
+  "Upgrade to use Companies",
+  "Upgrade to use required attributes",
+  "Upgrade to use tools with Captain",
+  "Upgrade your installation to track campaign delivery, read status, and failed messages.",
+  "Upgrade your plan to get access to SAML single sign-on and other advanced features.",
+  "Upgrade your plan to get access to advanced features like team management, automations, custom attributes, and more.",
+  "Upgrade your plan to get access to our assistants, copilot and more.",
+  "Upgrade your plan to group contacts by company, see every conversation with an account and keep company details in one place.",
+  "Upgrade your plan to prompt agents to fill required attributes before conversation resolution.",
+  "Use webhooks to receive real-time events from your Chatwoot account.",
+  "View plans in Shopify",
+  "Webhooks are available on paid plans",
+  "You can change or cancel your plan anytime",
+  "Your account has exceeded the usage limits, please upgrade your plan to continue using Chatwoot"
+  ];
 
   // --- what is never touched -----------------------------------------------
 
@@ -136,7 +200,7 @@
 
   // --- links and menu entries ------------------------------------------------
 
-  const CHATWOOT_HOST = /^https?:\/\/([a-z0-9-]+\.)*(chatwoot\.com|chatwoot\.help|chwt\.app)(\/|$|\?|#)/i;
+  const CHATWOOT_HOST = /^https?:\/\/(([a-z0-9-]+\.)*(chatwoot\.com|chatwoot\.help|chwt\.app)(\/|$|\?|#)|github\.com\/chatwoot(\/|$|\?|#)|discord\.gg\/cJXdrwS)/i;
   // Pages that exist only in paid editions; their menu entries lead to a paywall.
   const PAID_PATHS = /\/(settings\/custom-roles|settings\/sla|settings\/audit-logs|settings\/billing|captain|companies)(\/|$|\?|#)/;
 
@@ -156,7 +220,7 @@
 
   // --- "Upgrade" blocks --------------------------------------------------------
 
-  const UPGRADE_LABEL = /^(upgrade( now| plan| to [a-z ]+)?|see plans|view plans|upgrade to (business|premium|enterprise))$/i;
+  const UPGRADE_LABEL = /^(upgrade( now| plan| to [a-z ]+)?|see plans|view plans|view plans in shopify|open billing|upgrade to (business|premium|enterprise))$/i;
 
   function isUpgradeTrigger(el) {
     if (!el || el.nodeType !== 1) return false;
@@ -199,6 +263,33 @@
     return best;
   }
 
+  // --- paywall sentences -------------------------------------------------------------
+
+  const PAYWALL = new Set(PAYWALL_STRINGS.map(norm));
+
+  function isPaywallText(value) {
+    return PAYWALL.has(norm(value));
+  }
+
+  // The element to hide for a paywall sentence in a text node: the parent, and its parents while they hold
+  // nothing but that sentence. Null when the sentence sits in user content or next to other things.
+  function paywallBlockFor(node) {
+    if (!node || node.nodeType !== 3 || !isPaywallText(node.nodeValue)) return null;
+    if (isInsideContent(node)) return null;
+    const text = norm(node.nodeValue);
+    let el = node.parentNode;
+    if (!el || el.nodeType !== 1) return null;
+    let best = null;
+    for (let depth = 0; el && el.nodeType === 1 && depth < 4; depth += 1) {
+      const tag = String(el.tagName).toUpperCase();
+      if (STOP_TAGS.has(tag) || attr(el, 'id') === 'app') break;
+      if (norm(el.textContent) !== text || holdsInputOrContent(el)) break;
+      best = el;
+      el = el.parentNode;
+    }
+    return best;
+  }
+
   // --- applying -----------------------------------------------------------------------
 
   function hide(el, hidden) {
@@ -217,6 +308,11 @@
   function scan(node, ctx) {
     if (!node) return;
     if (node.nodeType === 3) {
+      const block = paywallBlockFor(node);
+      if (block) {
+        hide(block, ctx.hidden);
+        return;
+      }
       const next = nextText(node, ctx.pathname);
       if (next !== null && next !== node.nodeValue) node.nodeValue = next;
       return;
@@ -240,6 +336,9 @@
     BRAND,
     HIDE_CLASS,
     KNOWN_STRINGS,
+    PAYWALL_STRINGS,
+    isPaywallText,
+    paywallBlockFor,
     isInsideContent,
     genericAllowed,
     nextText,

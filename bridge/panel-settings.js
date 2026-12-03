@@ -6,6 +6,7 @@
 //   GET  /panel/api/settings?account_id=N        the settings, where they come from, and the last 20 events
 //   POST /panel/api/settings                     {account_id, dry_run?, test_mode?, test_event_code?}
 //   POST /panel/api/settings/test-purchase       {account_id}  sends ONE test Purchase to Meta with the test code
+//                                                (with Dry run ON nothing is sent: the answer says so)
 //
 // Who is an administrator is asked of Chatwoot, not guessed: the browser's own session headers are
 // forwarded to Chatwoot's /api/v1/profile, and the role for THIS account must be "administrator".
@@ -49,8 +50,42 @@ function createSettingsRoutes({ chatwoot, store, capi, sendEvent, send, fail, lo
     return first || '';
   }
 
+  // The useful parts of Meta's answer, already secret-masked: how many events it received, the trace id,
+  // its messages, and the error text when it refused.
+  function summarize(response) {
+    const out = { eventsReceived: null, fbtraceId: null, messages: [], errorDetail: null };
+    if (!response || typeof response !== 'object') return out;
+    if (Number.isFinite(response.events_received)) out.eventsReceived = response.events_received;
+    if (typeof response.fbtrace_id === 'string') out.fbtraceId = response.fbtrace_id;
+    if (Array.isArray(response.messages)) out.messages = response.messages.filter((m) => typeof m === 'string').slice(0, 10);
+    const error = response.error;
+    if (error && typeof error === 'object') {
+      const pick = (v) => (typeof v === 'string' || Number.isFinite(v) ? v : null);
+      out.errorDetail = {
+        message: pick(error.error_user_msg) || pick(error.message),
+        type: pick(error.type),
+        code: pick(error.code),
+        subcode: pick(error.error_subcode),
+        fbtraceId: pick(error.fbtrace_id)
+      };
+      if (!out.fbtraceId && out.errorDetail.fbtraceId) out.fbtraceId = String(out.errorDetail.fbtraceId);
+    }
+    return out;
+  }
+
   async function sendTestPurchase(who) {
-    const code = store.current().testEventCode;
+    const { dryRun, testEventCode: code } = store.current();
+
+    // Dry run means NOTHING goes to Meta, the test button included. The page shows a banner for this.
+    if (dryRun) {
+      store.recordEvent({ event_name: 'Purchase', stage: 'test', mode: 'dry_run', result: 'dry run: test event not sent to Meta' });
+      log('info', { msg: 'settings: test purchase skipped (dry run)', by: who });
+      return {
+        status: 200,
+        body: { ok: false, sent: false, dryRun: true, usedTestCode: false, testCode: code || '', status: 0, response: null, error: null, ...summarize(null), value: TEST_VALUE, currency: capi.CURRENCY, events: store.recentEvents() }
+      };
+    }
+
     if (!code) return { status: 400, body: { error: 'no_test_code' } };
     if (!capi.hasToken) return { status: 400, body: { error: 'no_token' } };
     const dataset = testDataset();
@@ -65,7 +100,7 @@ function createSettingsRoutes({ chatwoot, store, capi, sendEvent, send, fail, lo
       userData: { external_id: [capi.sha256Hex('cw-test-event')] },
       custom: { value: TEST_VALUE, currency: capi.CURRENCY }
     });
-    // always a TEST event: the test code is in the body whatever TEST_MODE says
+    // always a TEST event: the test code is in the body
     const body = { data: [event], test_event_code: code };
 
     let result;
@@ -83,15 +118,29 @@ function createSettingsRoutes({ chatwoot, store, capi, sendEvent, send, fail, lo
     } catch {
       response = null;
     }
+    const detail = summarize(response);
     const text = result.ok
-      ? `test event accepted, HTTP ${result.status}`
-      : `test event failed: ${result.error || `HTTP ${result.status}`}`;
+      ? `test event accepted, HTTP ${result.status}${detail.eventsReceived === null ? '' : `, events_received ${detail.eventsReceived}`}`
+      : `test event failed: ${(detail.errorDetail && detail.errorDetail.message) || result.error || `HTTP ${result.status}`}`;
     store.recordEvent({ event_name: 'Purchase', stage: 'test', mode: 'test', result: capi.maskSecrets(text) });
     log('info', { msg: 'settings: test purchase', by: who, ok: result.ok, status: result.status });
 
     return {
       status: 200,
-      body: { ok: Boolean(result.ok), status: result.status, response, error: result.error ? capi.maskSecrets(result.error) : null, value: TEST_VALUE, currency: capi.CURRENCY, events: store.recentEvents() }
+      body: {
+        ok: Boolean(result.ok),
+        sent: true,
+        dryRun: false,
+        usedTestCode: true,
+        testCode: code,
+        status: result.status,
+        response,
+        error: result.error ? capi.maskSecrets(result.error) : null,
+        ...detail,
+        value: TEST_VALUE,
+        currency: capi.CURRENCY,
+        events: store.recentEvents()
+      }
     };
   }
 

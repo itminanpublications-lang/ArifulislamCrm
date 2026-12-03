@@ -29,7 +29,14 @@ frontend change is needed. The backend checks are our own prepended policies
 import/export policies follow `ContactPolicy`. Conversation-visibility names
 (`conversation_manage`, ...) are deliberately not added.
 
-## Setting a level (until there is a screen for it)
+## Setting a level: the Agents page dropdown
+
+Settings > Agents now has a **Level** dropdown (Administrator / Manager / Agent) in the add form and in the edit
+form, and the people list shows "Manager" for a Manager. See `docs/agents-level-dropdown.md` (needs the image
+`4.20.2-ce.4` and the DASHBOARD_SCRIPTS lines of `docs/dashboard-scripts-ui-tweaks.md`). The Super Admin
+Roles page still works as before.
+
+## Setting a level from a console (still possible)
 
 In a Rails console or runner of the new image:
 

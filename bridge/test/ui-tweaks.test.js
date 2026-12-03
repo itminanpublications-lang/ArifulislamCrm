@@ -252,7 +252,7 @@ test('the climb stops at the page frame', () => {
 
 test('text that only looks like a trigger is not one', () => {
   const cases = [
-    el('button', {}, 'Upgrade your plan to get access to our assistants, copilot and more.'),
+    el('button', {}, 'Upgrade your cat food order'),
     el('button', {}, 'Save'),
     el('div', {}, 'Upgrade now'),
     el('span', {}, 'Upgrade now')
@@ -274,6 +274,82 @@ test('a customer message that says "Upgrade now" never hides anything', () => {
   assert.equal(isHidden(message), false);
   assert.equal(isHidden(card), false);
   assert.equal(isHidden(card.childNodes[0]), false);
+});
+
+// --- paywall sentences without a button ---------------------------------------------------------------
+
+test('the paywall sentences are plain interface sentences and include the ones without a button', () => {
+  assert.ok(T.PAYWALL_STRINGS.length >= 50);
+  for (const sentence of [
+    'The custom role feature is only available in the paid plans.',
+    'Please reach out to your administrator for the upgrade.',
+    'API access tokens are available on paid plans.',
+    'Upgrade to access balanced assignment and agent capacity management.',
+    'Custom assignment policies are available on the Business plan',
+    'View plans in Shopify'
+  ]) {
+    assert.equal(T.isPaywallText(sentence), true, sentence);
+  }
+  for (const text of ['Premium', 'Learn more', 'Agents', 'Save', 'Delete', 'Upgrade your cat food order']) {
+    assert.equal(T.isPaywallText(text), false, text);
+  }
+  assert.ok(T.PAYWALL_STRINGS.every((text) => !/[<>{}]/.test(text)), 'no markup or placeholder');
+});
+
+test('a button-less paywall sentence is hidden, wherever it is', () => {
+  const sentence = el('p', {}, 'Please reach out to your administrator for the upgrade.');
+  const note = el('span', {}, '  API access tokens are   available on paid plans. ');
+  const keep = el('p', {}, 'Your tokens are listed below.');
+  const page = el('main', {}, el('div', {}, sentence), el('div', {}, note), keep);
+  T.scan(page, ctx(SETTINGS));
+  assert.equal(isHidden(sentence) || isHidden(sentence.parentNode), true);
+  assert.equal(isHidden(note) || isHidden(note.parentNode), true);
+  assert.equal(isHidden(keep), false);
+  assert.equal(isHidden(page), false);
+});
+
+test('a paywall sentence that shares its element with other text hides nothing', () => {
+  const mixed = el('p', {}, 'Please reach out to your administrator for the upgrade.', ' And pay us.');
+  const page = el('main', {}, mixed);
+  T.scan(page, ctx(SETTINGS));
+  assert.equal(isHidden(mixed), false);
+  assert.equal(isHidden(page), false);
+});
+
+test('a customer or agent who types a paywall sentence in a message or a field hides nothing', () => {
+  const bubble = el('div', { class: 'message-bubble-container' }, el('p', {}, 'API access tokens are available on paid plans.'));
+  const field = el('textarea', {}, 'Please reach out to your administrator for the upgrade.');
+  const editor = el('div', { contenteditable: 'true' }, el('p', {}, 'The SLA feature is only available in the paid plans.'));
+  const page = el('div', {}, bubble, field, editor);
+  T.scan(page, ctx(CONVERSATIONS));
+  for (const node of [bubble, bubble.childNodes[0], field, editor, editor.childNodes[0], page]) assert.equal(isHidden(node), false);
+});
+
+test('a paywall sentence that mentions Chatwoot is hidden, not rebranded', () => {
+  const p = el('p', {}, 'Use webhooks to receive real-time events from your Chatwoot account.');
+  T.scan(el('main', {}, el('div', {}, p)), ctx(SETTINGS));
+  assert.equal(isHidden(p) || isHidden(p.parentNode), true);
+});
+
+test('links to GitHub and Discord of Chatwoot are hidden, other GitHub links stay', () => {
+  const links = [
+    el('a', { href: 'https://github.com/chatwoot/chatwoot/releases/tag/v4.20.2' }, 'v4.20.2'),
+    el('a', { href: 'https://discord.gg/cJXdrwS' }, 'Discord'),
+    el('a', { href: 'https://help.chatwoot.com/x' }, 'Help')
+  ];
+  const mine = el('a', { href: 'https://github.com/itminanpublications-lang/ArifulislamCrm' }, 'Ours');
+  T.scan(el('div', {}, ...links, mine), ctx(SETTINGS));
+  for (const link of links) assert.equal(isHidden(link), true, link.attrs.href);
+  assert.equal(isHidden(mine), false);
+});
+
+test('"Open billing" and "View plans in Shopify" buttons count as upgrade buttons', () => {
+  for (const label of ['Open billing', 'View plans in Shopify']) {
+    const button = el('button', {}, label);
+    const block = el('div', {}, el('span', {}, 'x'), button);
+    T.scan(el('main', {}, block), ctx(SETTINGS));
+    assert.equal(isHidden(block) || isHidden(button), true, label);
+  }
 });
 
 // --- links and menu entries --------------------------------------------------------------------------

@@ -12,8 +12,8 @@ database; applying it is a separate, deliberate step.
 
 Chatwoot's installation setting `DASHBOARD_SCRIPTS` is added as the last items of
 `<body>` on every dashboard page (not on sensitive pages such as the login
-token pages). Set it to these eight lines, exactly and in this order (`defer` scripts run
-in order, so `logic.js` and `softphone.js` must come before the two scripts that use them):
+token pages). Set it to these ten lines, exactly and in this order (`defer` scripts run
+in order, so `logic.js` and `softphone.js` must come before the scripts that use them):
 
 ```html
 <link rel="stylesheet" href="/panel/ui-tweaks.css">
@@ -24,9 +24,13 @@ in order, so `logic.js` and `softphone.js` must come before the two scripts that
 <script src="/panel/call-widget.js" defer></script>
 <link rel="stylesheet" href="/panel/sidebar.css">
 <script src="/panel/sidebar.js" defer></script>
+<link rel="stylesheet" href="/panel/agents-manager.css">
+<script src="/panel/agents-manager.js" defer></script>
 ```
 
-- `ui-tweaks.*`: hides "Upgrade" blocks, shows our name.
+- `ui-tweaks.*`: hides "Upgrade" blocks and paywall sentences, shows our name.
+- `agents-manager.*`: the Administrator / Manager / Agent "Level" dropdown on Settings > Agents
+  (`docs/agents-level-dropdown.md`). It does nothing on other pages.
 - `logic.js`, `softphone.js`, `call-widget.*`: the WhatsApp call widget (see the end of this
   file; it draws nothing unless calling is switched on).
 - `sidebar.*`: the Lead Panel inside the right contact sidebar (see "The sidebar Lead Panel"
@@ -34,7 +38,10 @@ in order, so `logic.js` and `softphone.js` must come before the two scripts that
 
 All are relative to the CRM's own address, so there is no domain to edit.
 
-### One way to set it (Rails console / runner, same style as `setup/part_c_branding.rb`)
+### One way to set it
+
+`setup/part_h_frontend_config.rb` sets this value (and the four brand link settings, see
+`docs/branding-coverage.md`). By hand, in a Rails console / runner:
 
 ```ruby
 value = [
@@ -45,7 +52,9 @@ value = [
   '<script src="/panel/softphone.js" defer></script>',
   '<script src="/panel/call-widget.js" defer></script>',
   '<link rel="stylesheet" href="/panel/sidebar.css">',
-  '<script src="/panel/sidebar.js" defer></script>'
+  '<script src="/panel/sidebar.js" defer></script>',
+  '<link rel="stylesheet" href="/panel/agents-manager.css">',
+  '<script src="/panel/agents-manager.js" defer></script>'
 ].join("\n")
 config = InstallationConfig.find_or_initialize_by(name: 'DASHBOARD_SCRIPTS')
 config.value = value
@@ -59,15 +68,17 @@ Reload the dashboard (hard refresh) after either change.
 ## What it covers
 
 Hides ("Upgrade now" / "Upgrade" / "See plans" / "View plans" / "Upgrade to Business"
-or "Premium" buttons or links, and the small block around them):
+or "Premium" / "Open billing" / "View plans in Shopify" buttons or links, and the small block around them),
+and the paywall sentences that have no button ("only available in the paid plans", "reach out to your
+administrator for the upgrade", "API access tokens are available on paid plans", ...) one by one:
 - Custom Roles, SLA, Audit Logs, Webhooks, SAML/Security, CSAT review notes, Captain,
   Companies, campaign analytics, conversation required attributes, help-center upgrade
   page, billing/translation notes: every place whose paywall has one of those button
   labels. The block is the largest nearby element with short text and no form field.
 - Menu entries that lead to paid-only pages (`/settings/custom-roles`, `/settings/sla`,
   `/settings/audit-logs`, `/settings/billing`, `/captain`, `/companies`).
-- Links to `chatwoot.com`, `chwt.app`, `status.chatwoot.com`, `trust.chatwoot.com`
-  (docs, changelog, status, pricing), with their menu row.
+- Links to `chatwoot.com` (and every sub-address such as `help.` / `status.` / `trust.`), `chwt.app`,
+  `github.com/chatwoot/...` and the Chatwoot Discord (docs, changelog, status, pricing, GitHub), with their menu row.
 
 Replaces "Chatwoot" with "Ariful Islam CRM":
 - the browser tab title;
@@ -93,9 +104,9 @@ change layout, colours or fonts. It makes no network request and stores nothing.
   replaced piece by piece.
 - Other languages: the 50 known sentences are English. The generic replacement works
   in any language, but only on the pages listed above.
-- A paywall without an "Upgrade" style button (for example the non-admin variant that
-  only says "ask your administrator") stays visible. So do paywalls whose button has
-  a different label.
+- Paywall sentences are matched by their exact English text (`PAYWALL_STRINGS`, generated from
+  Chatwoot v4.20.2's locale files). A sentence a later Chatwoot version words differently, or
+  a language other than English, is not matched; only buttons with an "Upgrade"-style label are.
 - If a paywall block is also the whole page (Custom Roles), the page shows empty
   instead of the paywall; the menu entry is hidden, so it is rarely opened.
 - A name typed by a user, such as an inbox or agent called "Chatwoot", is shown

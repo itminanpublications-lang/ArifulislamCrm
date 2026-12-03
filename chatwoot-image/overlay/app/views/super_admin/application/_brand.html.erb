@@ -1,0 +1,21 @@
+<%# Ariful Islam CRM overlay: a copy of Chatwoot v4.20.2 CE super_admin/application/_brand.html.erb with the Chatwoot name, links and support widget removed. %>
+<%
+  version = Chatwoot.config[:version]
+  # Internal::CheckNewVersionsJob keeps the newest release here.
+  latest_version = begin
+    Redis::Alfred.get(Redis::Alfred::LATEST_CHATWOOT_VERSION).presence
+  rescue Redis::BaseConnectionError
+    nil
+  end
+  update_available = latest_version && Gem::Version.new(latest_version) > Gem::Version.new(version)
+%>
+<div class="flex h-14 shrink-0 items-center gap-3">
+  <%= link_to image_tag("/brand-assets/logo_thumbnail.svg", alt: "", class: "size-8"), super_admin_root_path, class: "shrink-0", tabindex: -1, aria: { hidden: true } %>
+  <div class="min-w-0 whitespace-nowrap">
+    <div class="flex items-baseline gap-1.5 leading-5">
+      <%= link_to ArifulCrm::Branding::NAME, super_admin_root_path, class: "text-sm font-medium text-n-slate-12" %>
+      <span class="inline-flex items-center gap-1 text-label-small tabular-nums text-n-slate-10">v<%= version %></span>
+    </div>
+    <div class="text-label-small leading-4 text-n-slate-10"><%= t("super_admin.navigation.suffix") %></div>
+  </div>
+</div>

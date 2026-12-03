@@ -16,12 +16,12 @@
     <p id="notice" class="st-notice" role="status">Loading…</p>
 
     <div id="main" hidden>
+      <p id="dry-banner" class="st-banner" role="alert" hidden><b>Dry run is ON.</b> Nothing is sent to Meta, not even the test event below. Events are only written to the log. Turn "Dry run" off and save to really send.</p>
+
       <section class="st-card" aria-labelledby="h-mode">
         <h2 id="h-mode">Sending mode</h2>
         <label class="st-check"><input id="dry-run" type="checkbox"><span><b>Dry run</b>: write events to the log only, send nothing to Meta.</span></label>
         <label class="st-check"><input id="test-mode" type="checkbox"><span><b>Test mode</b>: send events with the test event code (they show in Events Manager > Test events).</span></label>
-        <label class="st-field-label" for="test-code">Test event code</label>
-        <input id="test-code" class="st-input" type="text" autocomplete="off" maxlength="64" placeholder="e.g. TEST12345">
         <div class="st-row">
           <button id="save" type="button" class="st-btn primary">Save settings</button>
         </div>
@@ -30,13 +30,35 @@
       </section>
 
       <section class="st-card" aria-labelledby="h-test">
-        <h2 id="h-test">Send a test Purchase</h2>
-        <p class="st-hint">Sends one test Purchase (sample value 1500 BDT) to Meta with the test event code above. It never counts as a real sale.</p>
-        <div class="st-row">
-          <button id="test-purchase" type="button" class="st-btn">Send test Purchase</button>
-        </div>
-        <p id="test-result" class="st-result" role="status"></p>
-        <pre id="test-response" class="st-pre" hidden></pre>
+        <h2 id="h-test">Test your Meta events in 3 steps</h2>
+        <ol class="st-steps">
+          <li>
+            <b>Paste the Test event code.</b> In Meta Events Manager open your dataset > Test events and copy the code (looks like TEST12345). Paste it here and save.
+            <label class="st-field-label" for="test-code">Test event code</label>
+            <input id="test-code" class="st-input" type="text" autocomplete="off" maxlength="64" placeholder="e.g. TEST12345">
+            <div class="st-row">
+              <button id="save-code" type="button" class="st-btn">Save test event code</button>
+            </div>
+          </li>
+          <li>
+            <b>Click "Send test Purchase".</b> It sends one test Purchase (sample value 1500 BDT) with that code. It never counts as a real sale.
+            <div class="st-row">
+              <button id="test-purchase" type="button" class="st-btn primary">Send test Purchase</button>
+            </div>
+          </li>
+          <li>
+            <b>See the result.</b> This is what Meta answered. The same event also appears in Events Manager > Test events within a few seconds.
+            <p id="test-result" class="st-result" role="status"></p>
+            <dl id="test-details" class="st-details" hidden>
+              <dt>Used the test event code</dt><dd id="res-code"></dd>
+              <dt>events_received</dt><dd id="res-received"></dd>
+              <dt>fbtrace_id</dt><dd id="res-trace"></dd>
+              <dt>Meta messages</dt><dd id="res-messages"></dd>
+              <dt>Error</dt><dd id="res-error"></dd>
+            </dl>
+            <pre id="test-response" class="st-pre" hidden></pre>
+          </li>
+        </ol>
       </section>
 
       <section id="brand-card" class="st-card" aria-labelledby="h-brand" hidden>

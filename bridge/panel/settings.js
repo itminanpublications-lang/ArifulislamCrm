@@ -26,8 +26,15 @@
     neverSaved: 'Not saved on this page yet: the server settings are used.',
     metaInfo: (tokenSet, datasetSet, version) =>
       `Meta access token: ${tokenSet ? 'set' : 'NOT set'}. Dataset: ${datasetSet ? 'set' : 'NOT set'}. API version: ${version}. (The token is never shown.)`,
-    testAccepted: (status) => `Meta accepted the test event (HTTP ${status}).`,
+    testAccepted: (status) => `Meta accepted the test event (HTTP ${status}). Check Events Manager > Test events.`,
     testFailed: (why) => `Meta did not accept the test event: ${why}`,
+    testDryRun: 'Dry run is ON: nothing was sent to Meta. Turn Dry run off, save, then send the test again.',
+    usedCode: (code) => `Yes (${code})`,
+    notUsedCode: 'No: nothing was sent',
+    notSent: 'not sent',
+    none: '(none)',
+    noReceived: 'not reported',
+    errorLine: (d) => [d.message, d.type ? `type ${d.type}` : '', d.code !== null && d.code !== undefined ? `code ${d.code}` : '', d.subcode ? `subcode ${d.subcode}` : ''].filter(Boolean).join(', '),
     testErrors: {
       no_test_code: 'Save a test event code first.',
       no_token: 'The Meta access token is not set on the server.',
@@ -62,8 +69,16 @@
     save: $('save'),
     savedInfo: $('saved-info'),
     metaInfo: $('meta-info'),
+    saveCode: $('save-code'),
+    dryBanner: $('dry-banner'),
     testPurchase: $('test-purchase'),
     testResult: $('test-result'),
+    testDetails: $('test-details'),
+    resCode: $('res-code'),
+    resReceived: $('res-received'),
+    resTrace: $('res-trace'),
+    resMessages: $('res-messages'),
+    resError: $('res-error'),
     testResponse: $('test-response'),
     events: $('events'),
     eventsEmpty: $('events-empty'),
@@ -86,7 +101,7 @@
 
   function setBusy(value) {
     state.busy = value;
-    for (const button of [els.save, els.testPurchase]) button.disabled = value;
+    for (const button of [els.save, els.saveCode, els.testPurchase]) button.disabled = value;
   }
 
   async function api(request) {
@@ -164,6 +179,7 @@
     els.dryRun.checked = Boolean(s.dryRun);
     els.testMode.checked = Boolean(s.testMode);
     els.testCode.value = s.testEventCode || '';
+    els.dryBanner.hidden = !s.dryRun;
     els.savedInfo.textContent = s.updatedAt ? TEXT.savedBy(when(s.updatedAt), s.updatedBy) : TEXT.neverSaved;
     const meta = data.meta || {};
     els.metaInfo.textContent = TEXT.metaInfo(Boolean(meta.tokenSet), Boolean(meta.datasetSet), meta.apiVersion || '');
@@ -213,6 +229,48 @@
     }
   }
 
+  function setDetail(node, text, tone) {
+    node.textContent = text;
+    node.className = tone || '';
+  }
+
+  // Shows what the bridge reports about the test: what happened, and Meta's own answer.
+  function drawTestResult(answer) {
+    const a = answer || {};
+    const sent = a.sent !== false && !a.dryRun;
+    let kind = 'error';
+    let text;
+    if (a.dryRun) {
+      kind = 'error';
+      text = TEXT.testDryRun;
+    } else if (a.ok) {
+      kind = 'ok';
+      text = TEXT.testAccepted(a.status);
+    } else {
+      const detail = a.errorDetail && a.errorDetail.message;
+      text = TEXT.testFailed(detail || a.error || `HTTP ${a.status || 0}`);
+    }
+    els.testResult.className = `st-result ${kind}`;
+    els.testResult.textContent = text;
+
+    els.testDetails.hidden = false;
+    setDetail(els.resCode, a.usedTestCode ? TEXT.usedCode(a.testCode || '') : TEXT.notUsedCode, a.usedTestCode ? 'good' : 'bad');
+    setDetail(els.resReceived, sent && a.eventsReceived !== null && a.eventsReceived !== undefined ? String(a.eventsReceived) : sent ? TEXT.noReceived : TEXT.notSent, sent && a.eventsReceived >= 1 ? 'good' : 'bad');
+    setDetail(els.resTrace, a.fbtraceId || (sent ? TEXT.none : TEXT.notSent));
+    const messages = Array.isArray(a.messages) ? a.messages : [];
+    setDetail(els.resMessages, messages.length ? messages.join(' | ') : TEXT.none);
+    const detail = a.errorDetail ? TEXT.errorLine(a.errorDetail) : a.error || '';
+    setDetail(els.resError, detail || TEXT.none, detail ? 'bad' : '');
+
+    if (a.response) {
+      els.testResponse.textContent = JSON.stringify(a.response, null, 2);
+      els.testResponse.hidden = false;
+    } else {
+      els.testResponse.hidden = true;
+    }
+    drawEvents(a.events);
+  }
+
   async function onTestPurchase() {
     if (state.busy) return;
     setBusy(true);
@@ -220,18 +278,9 @@
     els.testResult.className = 'st-result';
     els.testResult.textContent = TEXT.testing;
     els.testResponse.hidden = true;
+    els.testDetails.hidden = true;
     try {
-      const answer = await api(L.buildRequest('settingsTestPurchase', { accountId: state.accountId }));
-      const ok = Boolean(answer && answer.ok);
-      els.testResult.className = ok ? 'st-result ok' : 'st-result error';
-      els.testResult.textContent = ok
-        ? TEXT.testAccepted(answer.status)
-        : TEXT.testFailed(answer && answer.error ? answer.error : `HTTP ${answer ? answer.status : 0}`);
-      if (answer && answer.response) {
-        els.testResponse.textContent = JSON.stringify(answer.response, null, 2);
-        els.testResponse.hidden = false;
-      }
-      drawEvents(answer && answer.events);
+      drawTestResult(await api(L.buildRequest('settingsTestPurchase', { accountId: state.accountId })));
     } catch (error) {
       if (error && error.status === 404) {
         showNotFound();
@@ -257,6 +306,7 @@
     }
     els.back.href = `/app/accounts/${state.accountId}/dashboard`;
     els.save.addEventListener('click', onSave);
+    els.saveCode.addEventListener('click', onSave);
     els.testPurchase.addEventListener('click', onTestPurchase);
     els.notice.textContent = TEXT.loading;
     load();

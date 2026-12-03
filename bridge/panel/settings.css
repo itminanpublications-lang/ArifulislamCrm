@@ -60,6 +60,18 @@ h2 { margin: 0 0 10px; font-size: 16px; }
 .st-mode.dry_run { background: #9a5b00; }
 .st-mode.test { background: var(--primary); }
 
+/* --- test event steps --- */
+
+.st-banner { margin: 0 0 14px; padding: 10px 12px; border: 1px solid #9a5b00; border-radius: 8px; background: #fff4e0; color: #5c3600; }
+.st-steps { margin: 0; padding-left: 22px; }
+.st-steps > li { margin: 0 0 14px; padding-left: 4px; }
+.st-details { display: grid; grid-template-columns: max-content 1fr; gap: 4px 12px; margin: 8px 0 0; font-size: 13px; }
+.st-details dt { color: var(--muted); }
+.st-details dd { margin: 0; overflow-wrap: anywhere; font-weight: 600; }
+.st-details dd.bad { color: var(--error); }
+.st-details dd.good { color: var(--ok); }
+.st-details[hidden] { display: none; }
+
 /* --- logo and favicon --- */
 
 h3 { margin: 14px 0 6px; font-size: 14px; }

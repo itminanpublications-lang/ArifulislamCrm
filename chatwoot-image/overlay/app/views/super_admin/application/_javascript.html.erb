@@ -1,0 +1,27 @@
+<%# Ariful Islam CRM overlay: a copy of Chatwoot v4.20.2 CE super_admin/application/_javascript.html.erb with the Chatwoot name, links and support widget removed. %>
+<%#
+# Javascript Partial
+
+This partial imports the necessary javascript on each page.
+By default, it includes the application JS,
+but each page can define additional JS sources
+by providing a `content_for(:javascript)` block.
+%>
+
+<% Administrate::Engine.javascripts.each do |js_path| %>
+  <%= javascript_include_tag js_path %>
+<% end %>
+
+<%= javascript_include_tag 'rails-ujs' %>
+<%= javascript_include_tag 'belongsToSearchField' %>
+
+<%= yield :javascript %>
+
+<% if Rails.env.test? %>
+  <%= javascript_tag do %>
+    $.fx.off = true;
+    $.ajaxSetup({ async: false });
+  <% end %>
+<% end %>
+
+<%# The Chatwoot support chat that used to load here is removed (Ariful Islam CRM overlay). %>

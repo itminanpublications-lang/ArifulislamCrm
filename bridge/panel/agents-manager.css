@@ -1,0 +1,32 @@
+/* Settings > Agents: the three-level "Level" dropdown (bridge/panel/agents-manager.js). */
+.ariful-native-hidden {
+  display: none !important;
+}
+
+.ariful-level {
+  display: block;
+  width: 100%;
+}
+
+.ariful-level__select {
+  width: 100%;
+  margin-bottom: 1rem;
+}
+
+.ariful-level-toast {
+  position: fixed;
+  right: 1rem;
+  bottom: 1rem;
+  z-index: 100000;
+  max-width: 22rem;
+  padding: 0.6rem 0.9rem;
+  border-radius: 0.5rem;
+  background: #1f2d3d;
+  color: #fff;
+  font-size: 0.875rem;
+  box-shadow: 0 4px 14px rgba(0, 0, 0, 0.25);
+}
+
+.ariful-level-toast--error {
+  background: #b42318;
+}

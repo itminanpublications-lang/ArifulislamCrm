@@ -7,12 +7,14 @@
   display: none !important;
 }
 
-/* links to Chatwoot's own sites (docs, changelog, status, pricing) */
+/* links to Chatwoot's own sites (docs, changelog, status, pricing, GitHub, Discord) */
 a[href*="://www.chatwoot.com"]:not([data-message-id] *):not(.prose *):not(.conversation *),
 a[href*="://chatwoot.com"]:not([data-message-id] *):not(.prose *):not(.conversation *),
 a[href*="://chwt.app"]:not([data-message-id] *):not(.prose *):not(.conversation *),
 a[href*="://status.chatwoot.com"]:not([data-message-id] *):not(.prose *):not(.conversation *),
-a[href*="://trust.chatwoot.com"]:not([data-message-id] *):not(.prose *):not(.conversation *) {
+a[href*="://trust.chatwoot.com"]:not([data-message-id] *):not(.prose *):not(.conversation *),
+a[href*="://github.com/chatwoot"]:not([data-message-id] *):not(.prose *):not(.conversation *),
+a[href*="://discord.gg/cJXdrwS"]:not([data-message-id] *):not(.prose *):not(.conversation *) {
   display: none !important;
 }
 

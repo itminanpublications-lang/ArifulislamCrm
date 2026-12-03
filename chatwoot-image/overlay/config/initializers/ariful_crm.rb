@@ -6,6 +6,11 @@
 # Routes are added before Chatwoot's own are drawn, so nothing can shadow them.
 # Only strings are used here: the controllers load later.
 Rails.application.routes.prepend do
+  # The Agents page "Level" dropdown (Administrator / Manager / Agent). Administrators only; see
+  # app/controllers/api/v1/accounts/ariful_levels_controller.rb.
+  get '/api/v1/accounts/:account_id/ariful/levels', to: 'api/v1/accounts/ariful_levels#index', defaults: { format: 'json' }
+  patch '/api/v1/accounts/:account_id/ariful/levels', to: 'api/v1/accounts/ariful_levels#update', defaults: { format: 'json' }
+
   devise_scope :super_admin do
     namespace :super_admin do
       get 'ariful/roles', to: 'ariful_roles#show', as: :ariful_roles

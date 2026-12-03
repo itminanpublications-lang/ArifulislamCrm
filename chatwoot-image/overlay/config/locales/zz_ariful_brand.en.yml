@@ -1,0 +1,32 @@
+# Ariful Islam CRM overlay: the visible English texts of Chatwoot v4.20.2 CE (config/locales/en.yml) that
+# say "Chatwoot", reworded with our name. Named zz_* so it loads after en.yml and wins.
+#
+# Left alone on purpose (technical identifiers, not text for people):
+#   captain.tools_manifest.invalid_source (the folder name "chatwoot/tools"),
+#   super_admin.user_diagnostics.sessions.* (the X-Chatwoot-* header names).
+# Only English is overridden; other languages are not shown in our dashboard.
+en:
+  integration_apps:
+    dyte:
+      short_description: 'Start video/voice calls with customers directly from Ariful Islam CRM.'
+      description: 'Cloudflare RealtimeKit lets your agents start video/voice calls with your customers directly from Ariful Islam CRM.'
+    slack:
+      description: "Integrate Ariful Islam CRM with Slack to keep your team in sync. This integration allows you to receive notifications for new conversations and respond to them directly within Slack's interface."
+    webhooks:
+      description: 'Webhook events provide real-time updates about activities in your Ariful Islam CRM account. You can subscribe to your preferred events, and Ariful Islam CRM will send you HTTP callbacks with the updates.'
+  captain:
+    copilot:
+      steps:
+        search_chatwoot_docs: 'Searching the help docs'
+    custom_tool:
+      headers:
+        reserved: '%{name} is managed by Ariful Islam CRM and cannot be set'
+  installation:
+    onboarding:
+      heading: 'Howdy, Welcome to Ariful Islam CRM 👋'
+  super_admin:
+    settings:
+      unauthorized_changes: 'Unauthorized premium changes detected in Ariful Islam CRM.'
+      refresh_failed: 'Could not refresh the license status. Try again later.'
+      pages:
+        internal_description: 'Keys and switches used by the hosted service'

@@ -234,7 +234,7 @@ test('bad input is refused and changes nothing', async () => {
 
 test('"Send a test Purchase" sends one test event with the saved test code and shows Meta\'s answer', async () => {
   await fresh();
-  await call('POST', '/panel/api/settings', { body: { account_id: 1, test_event_code: 'TEST5555', dry_run: true } });
+  await call('POST', '/panel/api/settings', { body: { account_id: 1, test_event_code: 'TEST5555', dry_run: false } });
 
   const result = await call('POST', '/panel/api/settings/test-purchase', { body: { account_id: 1 } });
   assert.equal(result.status, 200);
@@ -242,11 +242,20 @@ test('"Send a test Purchase" sends one test event with the saved test code and s
   assert.equal(result.json.status, 200);
   assert.deepEqual(result.json.response, { events_received: 1, messages: [], fbtrace_id: 'TRACE123' });
   assert.equal(result.json.value, 1500);
+  // the page shows Meta's own answer, and whether the test code was used
+  assert.equal(result.json.sent, true);
+  assert.equal(result.json.dryRun, false);
+  assert.equal(result.json.usedTestCode, true);
+  assert.equal(result.json.testCode, 'TEST5555');
+  assert.equal(result.json.eventsReceived, 1);
+  assert.equal(result.json.fbtraceId, 'TRACE123');
+  assert.deepEqual(result.json.messages, []);
+  assert.equal(result.json.errorDetail, null);
 
   assert.equal(metaCalls.length, 1, 'exactly one event went out');
   const { datasetId, body } = metaCalls[0];
   assert.equal(datasetId, 'DATASET-1');
-  assert.equal(body.test_event_code, 'TEST5555', 'it is a TEST event (even with dry run on)');
+  assert.equal(body.test_event_code, 'TEST5555', 'it is a TEST event');
   assert.equal(body.data.length, 1);
   assert.equal(body.data[0].event_name, 'Purchase');
   assert.equal(body.data[0].custom_data.value, 1500);
@@ -275,6 +284,10 @@ test('a Meta error is shown as it is; no code, no token, no dataset and too-fast
   assert.equal(answer.json.ok, false);
   assert.equal(answer.json.status, 400);
   assert.equal(answer.json.response.error.code, 100);
+  assert.equal(answer.json.errorDetail.code, 100);
+  assert.match(answer.json.errorDetail.message, /Invalid parameter \*\*\*\*/);
+  assert.equal(answer.json.eventsReceived, null);
+  assert.equal(answer.json.usedTestCode, true);
   assert.doesNotMatch(answer.text, /EAAG/, 'a secret echoed by Meta is masked');
   assert.equal(answer.json.events[0].mode, 'test');
   assert.match(answer.json.events[0].result, /failed/);
@@ -291,6 +304,41 @@ test('a Meta error is shown as it is; no code, no token, no dataset and too-fast
   await call('POST', '/panel/api/settings', { body: { account_id: 1, test_event_code: 'TEST1' } });
   assert.equal((await call('POST', '/panel/api/settings/test-purchase', { body: { account_id: 1 } })).json.error, 'no_dataset');
   assert.equal(metaCalls.length, 0);
+});
+
+test('with Dry run ON the test button sends nothing to Meta and says so', async () => {
+  await fresh();
+  await call('POST', '/panel/api/settings', { body: { account_id: 1, test_event_code: 'TEST7777', dry_run: true } });
+  const result = await call('POST', '/panel/api/settings/test-purchase', { body: { account_id: 1 } });
+  assert.equal(result.status, 200);
+  assert.equal(metaCalls.length, 0, 'nothing went out');
+  assert.equal(result.json.sent, false);
+  assert.equal(result.json.dryRun, true);
+  assert.equal(result.json.ok, false);
+  assert.equal(result.json.usedTestCode, false);
+  assert.equal(result.json.eventsReceived, null);
+  assert.equal(result.json.fbtraceId, null);
+  assert.equal(result.json.events[0].mode, 'dry_run');
+  assert.match(result.json.events[0].result, /not sent to Meta/);
+  // the page's settings view carries the flag the warning banner follows
+  const view = await call('GET', '/panel/api/settings?account_id=1');
+  assert.equal(view.json.settings.dryRun, true);
+});
+
+test('Meta messages and the trace id of a refusal are passed on, nothing else is invented', async () => {
+  await fresh();
+  await call('POST', '/panel/api/settings', { body: { account_id: 1, test_event_code: 'TEST8', dry_run: false } });
+  metaAnswer = () => ({ ok: true, status: 200, response: { events_received: 1, messages: ['Test event received', 7], fbtrace_id: 'TR-9' } });
+  const accepted = await call('POST', '/panel/api/settings/test-purchase', { body: { account_id: 1 } });
+  assert.deepEqual(accepted.json.messages, ['Test event received']);
+  assert.equal(accepted.json.fbtraceId, 'TR-9');
+  clock += 10000;
+  metaAnswer = () => ({ ok: false, status: 400, response: { error: { message: 'Bad', type: 'OAuthException', code: 190, error_subcode: 463, fbtrace_id: 'TR-ERR', error_user_msg: 'Token expired' } } });
+  const refused = await call('POST', '/panel/api/settings/test-purchase', { body: { account_id: 1 } });
+  assert.deepEqual(refused.json.errorDetail, { message: 'Token expired', type: 'OAuthException', code: 190, subcode: 463, fbtraceId: 'TR-ERR' });
+  assert.equal(refused.json.fbtraceId, 'TR-ERR');
+  assert.equal(refused.json.eventsReceived, null);
+  assert.match(refused.json.events[0].result, /Token expired/);
 });
 
 // --- the last 20 events ----------------------------------------------------------------------------------------------
