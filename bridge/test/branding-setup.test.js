@@ -134,7 +134,7 @@ test('mailer overlay views carry our name and no Chatwoot text; brand + audit fi
     const output = text.replace(/\{%\s*comment\s*%\}[\s\S]*?\{%\s*endcomment\s*%\}/g, '').replace(/<%#[\s\S]*?%>/g, '').replace(/\{%[\s\S]*?%\}|\{\{[\s\S]*?\}\}|<%[\s\S]*?%>/g, '');
     assert.doesNotMatch(output, /Chatwoot|chatwoot\.com/i, path.relative(ROOT, file));
   }
-  for (const f of ['lib/ariful_crm/mailer_brand.rb', 'lib/ariful_crm/audit_log.rb', 'lib/ariful_crm/audit_hooks.rb', 'config/initializers/ariful_i18n_brand.rb',
+  for (const f of ['lib/ariful_crm/mailer_brand.rb', 'lib/ariful_crm/audit_log.rb', 'lib/ariful_crm/conversation_audit.rb', 'config/initializers/ariful_i18n_brand.rb',
     'app/controllers/api/v1/accounts/ariful_audit_controller.rb', 'app/controllers/super_admin/ariful_audit_logs_controller.rb', 'app/views/super_admin/ariful_audit_logs/show.html.erb']) {
     assert.ok(fs.existsSync(path.join(overlay, f)), f);
   }
@@ -151,4 +151,13 @@ test('the audit API refuses everybody but an administrator; the Super Admin page
   assert.match(api, /account_id: Current\.account\.id/, 'rows are limited to the account in the URL');
   assert.match(read('chatwoot-image', 'overlay', 'app', 'controllers', 'super_admin', 'ariful_audit_logs_controller.rb'), /include ArifulCrm::SuperAdminOnly/);
   assert.match(read('chatwoot-image', 'overlay', 'lib', 'ariful_crm', 'super_admin_navigation.rb'), /Audit log/);
+});
+
+test('Zeitwerk: every lib/ariful_crm/*.rb defines the constant its file name asks for', () => {
+  const dir = path.join(ROOT, 'chatwoot-image', 'overlay', 'lib', 'ariful_crm');
+  for (const file of fs.readdirSync(dir).filter((f) => f.endsWith('.rb'))) {
+    const constant = file.replace(/\.rb$/, '').split('_').map((w) => w[0].toUpperCase() + w.slice(1)).join('');
+    const text = fs.readFileSync(path.join(dir, file), 'utf8');
+    assert.ok(new RegExp(String.raw`^\s*(module|class) ${constant}\b`, 'm').test(text), `${file} must define ${constant}`);
+  }
 });

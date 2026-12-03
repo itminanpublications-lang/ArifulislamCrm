@@ -65,10 +65,11 @@
       if (from !== null && at < from) continue;
       if (to !== null && at > to) continue;
       if (user && !`${row.actor || ''} ${row.summary || ''}`.toLowerCase().includes(user)) continue;
-      out.push({ ...row, atMs: at });
+      out.push({ ...row, atMs: at, seq: out.length });
     }
-    out.sort((a, b) => b.atMs - a.atMs);
-    return out.slice(0, limit).map(({ atMs, ...row }) => row);
+    // same moment: the one recorded later comes first
+    out.sort((a, b) => b.atMs - a.atMs || b.seq - a.seq);
+    return out.slice(0, limit).map(({ atMs, seq, ...row }) => row);
   }
 
   // Both sources together, newest first.
