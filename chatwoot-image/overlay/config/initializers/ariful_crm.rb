@@ -26,7 +26,10 @@ Rails.application.routes.prepend do
 end
 
 # A Super Admin signing in to the console is written to the audit log. Never breaks the sign-in.
-Warden::Manager.after_authentication scope: :super_admin do |super_admin, auth, _opts|
+Warden::Manager.after_authentication do |super_admin, auth, opts|
+  Rails.logger.info("[ariful_crm] sign-in hook: #{super_admin.class} scope=#{opts[:scope]}")
+  next unless opts[:scope].to_s == 'super_admin' || super_admin.is_a?(SuperAdmin)
+
   ArifulCrm::AuditLog.record_super_admin_login(super_admin, auth.request.ip)
 rescue StandardError => e
   Rails.logger.error("[ariful_crm] super admin login audit failed: #{e.class}: #{e.message}")

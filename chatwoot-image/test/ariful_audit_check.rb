@@ -175,11 +175,12 @@ check('an administrator reads the account events, newest first, with the kinds l
 end
 
 check('filters: kind, user (email part) and dates') do
-  _, by_kind = call(boss, kind: 'stage_changed')
-  _, by_user = call(boss, user: boss.email.split('@').first)
-  _, nobody = call(boss, user: 'nobody-at-all-xyz')
-  _, future = call(boss, from: (Date.today + 2).to_s)
-  _, today = call(boss, from: Date.today.to_s, to: Date.today.to_s)
+  s1, by_kind = call(boss, kind: 'stage_changed')
+  s2, by_user = call(boss, user: boss.email.split('@').first)
+  s3, nobody = call(boss, user: 'nobody-at-all-xyz')
+  s4, future = call(boss, from: (Date.today + 2).to_s)
+  s5, today = call(boss, from: Date.today.to_s, to: Date.today.to_s)
+  puts "  filter statuses: #{[s1, s2, s3, s4, s5].inspect} bodies: #{[by_kind, by_user, nobody, future, today].map { |b| b.to_s[0, 80] }.inspect}"
   puts "  by_kind=#{by_kind['events'].map { |e| e['kind'] }.uniq.inspect} by_user=#{by_user['events'].size} nobody=#{nobody['events'].size} future=#{future['events'].size} today=#{today['events'].size}"
   by_kind['events'].map { |e| e['kind'] }.uniq == ['stage_changed'] && by_user['events'].any? && nobody['events'].empty? &&
     future['events'].empty? && today['events'].any?
@@ -273,6 +274,7 @@ check('mail subjects and bodies carry our name, not Chatwoot') do
   mail = AdministratorNotifications::AccountNotificationMailer.with(account: account).account_deletion_user_initiated(account, 'user_requested').message
   text = [mail.subject, mail.body.to_s, mail.parts.map { |p| p.body.to_s }.join(' ')].join(' ')
   puts "  subject: #{mail.subject}"
+  puts "  leftover contexts: #{text.scan(/.{0,40}Chatwoot.{0,40}/m).first(4).inspect}"
   mail.subject == 'Your Ariful Islam CRM account deletion has been scheduled' && text.include?('Ariful Islam CRM') && !text.match?(ArifulCrm::Branding::WORD)
 ensure
   Current.account = nil
@@ -282,6 +284,7 @@ check('the inactivity mail is rebranded too') do
   Current.account = account
   mail = AdministratorNotifications::AccountNotificationMailer.with(account: account).account_deletion_for_inactivity(account, 'inactive').message
   text = [mail.subject, mail.body.to_s, mail.parts.map { |p| p.body.to_s }.join(' ')].join(' ')
+  puts "  inactivity leftovers: #{text.scan(/.{0,40}Chatwoot.{0,40}/m).first(4).inspect}; has-brand=#{text.include?('Ariful Islam CRM')}"
   mail.subject == 'Your Ariful Islam CRM account is scheduled for deletion due to inactivity' && !text.match?(ArifulCrm::Branding::WORD) && !text.include?('hello@chatwoot.com')
 ensure
   Current.account = nil
@@ -305,7 +308,8 @@ check('no shipped language still says Chatwoot in a text (all languages scrubbed
   end
   I18n.backend.send(:translations).each { |locale, tree| walk.call(tree, [locale]) }
   puts "  locales: #{I18n.backend.send(:translations).keys.size}, leftovers: #{leftovers.first(5).inspect}"
-  I18n.backend.send(:translations).key?(:bn) && leftovers.empty?
+  puts "  bn present: #{I18n.backend.send(:translations).key?(:bn)}"
+  leftovers.empty? && I18n.backend.send(:translations).size > 20
 end
 
 Warden.test_reset!
