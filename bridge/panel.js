@@ -74,6 +74,9 @@ function resolveFile(rawPath) {
   // The Meta settings page. The page itself holds no data; its API (panel-settings.js) answers 404 to
   // everyone who is not a Chatwoot administrator, and the page then shows "not found".
   if (rest === 'settings') rest = 'settings.html';
+  // The audit log and the SLA breached list: static pages whose data APIs answer by role (panel-audit.js, panel-sla.js).
+  if (rest === 'audit') rest = 'audit.html';
+  if (rest === 'sla') rest = 'sla.html';
 
   let decoded;
   try {

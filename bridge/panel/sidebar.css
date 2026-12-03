@@ -371,3 +371,11 @@ textarea.ariful-sb-input {
 .ariful-sb-settings[hidden] {
   display: none;
 }
+
+/* the first-response SLA badge (sla-logic.js) */
+.ariful-sb-sla { margin: 6px 0 0; padding: 4px 10px; border-radius: 999px; font-size: 12px; font-weight: 600; display: inline-block; }
+.ariful-sb-sla[hidden] { display: none; }
+.ariful-sb-sla.running { background: #e8f3ff; color: #0b57a4; }
+.ariful-sb-sla.met { background: #e6f6ec; color: #1a6b35; }
+.ariful-sb-sla.missed { background: #fff1e0; color: #8a4b00; }
+.ariful-sb-sla.breached { background: #fde8e8; color: #a12020; }

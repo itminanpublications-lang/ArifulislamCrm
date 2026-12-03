@@ -1,0 +1,41 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>SLA breached</title>
+  <link rel="stylesheet" href="settings.css">
+</head>
+<body>
+  <main id="app" class="st-app">
+    <header class="st-top">
+      <h1>SLA breached</h1>
+      <a id="back" class="st-link" href="/app/">Back to the CRM</a>
+    </header>
+
+    <p id="notice" class="st-notice" role="status">Loading…</p>
+
+    <div id="main" hidden>
+      <section class="st-card" aria-labelledby="h-list">
+        <h2 id="h-list">Open conversations past the first-response target <span id="count"></span></h2>
+        <p id="targets-note" class="st-hint"></p>
+        <div class="st-table-wrap">
+          <table class="st-table">
+            <thead><tr><th>Conversation</th><th>Customer</th><th>Agent</th><th>Inbox</th><th>Waiting</th><th>Over target by</th></tr></thead>
+            <tbody id="rows"></tbody>
+          </table>
+        </div>
+        <p id="empty" class="st-hint" hidden>Nothing is past its target.</p>
+        <div class="st-row"><button id="refresh" type="button" class="st-btn">Refresh</button></div>
+        <p class="st-hint">Only open conversations with no agent reply yet are listed. The clock runs around the clock (no business hours). The newest 250 open conversations are checked.</p>
+      </section>
+    </div>
+
+    <p id="status" class="st-status" role="status" aria-live="polite"></p>
+  </main>
+
+  <script src="logic.js"></script>
+  <script src="sla-logic.js"></script>
+  <script src="sla.js"></script>
+</body>
+</html>

@@ -42,6 +42,9 @@ const settingsStore = require('./settings');
 // The logo and favicon uploaded on the Settings page (brand.js); served to everyone, uploaded by administrators.
 const brandLib = require('./brand');
 const brandStore = brandLib.getShared();
+// Our own audit log (bridge part) and SLA targets, shown / set on /panel/audit, /panel/sla and /panel/settings.
+const auditStore = require('./audit').getShared();
+const slaStore = require('./sla').getShared();
 const brandPublic = brandLib.createPublicHandler(brandStore);
 const isDryRun = () => settingsStore.getShared().current().dryRun;
 const MAX_BODY_BYTES = 1024 * 1024;
@@ -106,6 +109,8 @@ const callsApi = panelApi.createPanelApi({
   // the Meta settings page, for Chatwoot administrators (panel-settings.js)
   adminSettings: { store: settingsStore.getShared(), capi },
   brand: brandStore,
+  audit: auditStore,
+  sla: slaStore,
   log
 });
 

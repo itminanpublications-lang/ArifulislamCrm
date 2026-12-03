@@ -11,10 +11,10 @@
 //   Chatwoot not reachable        502
 //   not an administrator          404 (as if the page did not exist)
 
-function createAdminGuard({ chatwoot, fail, deps }) {
+function createGuard({ chatwoot, fail, deps }, requireAdministrator) {
   const { readSession, isSameOrigin, toPositiveInt } = deps;
 
-  // Returns { session } for an administrator, or answers the request and returns null.
+  // Returns { session } for an administrator (member when requireAdministrator is false), or answers the request and returns null.
   return async function admin(req, res, accountIdValue) {
     if (!isSameOrigin(req.headers)) {
       fail(res, 403, 'cross_origin');
@@ -41,7 +41,7 @@ function createAdminGuard({ chatwoot, fail, deps }) {
     }
     const accounts = Array.isArray(answer.body.accounts) ? answer.body.accounts : [];
     const mine = accounts.find((account) => account && toPositiveInt(account.id) === chatwoot.ACCOUNT_ID);
-    if (!mine || mine.role !== 'administrator') {
+    if (!mine || (requireAdministrator && mine.role !== 'administrator')) {
       fail(res, 404, 'not_found');
       return null;
     }
@@ -49,4 +49,8 @@ function createAdminGuard({ chatwoot, fail, deps }) {
   };
 }
 
-module.exports = { createAdminGuard };
+const createAdminGuard = (options) => createGuard(options, true);
+// Any person of the account (administrator, Manager or agent): used where agents may read, e.g. the SLA targets.
+const createMemberGuard = (options) => createGuard(options, false);
+
+module.exports = { createAdminGuard, createMemberGuard };

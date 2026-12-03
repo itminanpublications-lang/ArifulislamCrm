@@ -12,6 +12,17 @@ module ArifulCrm
       prepend_once(ArticlePolicy, ArifulCrm::PolicyExtensions::ArticleAccess)
       prepend_once(CategoryPolicy, ArifulCrm::PolicyExtensions::CategoryAccess)
       prepend_once(SuperAdmin::NavigationHelper, ArifulCrm::SuperAdminNavigation)
+      prepend_once(ApplicationMailer, ArifulCrm::MailerBrand)
+      prepend_once(Conversation, ArifulCrm::ConversationAudit)
+      apply_sender!
+    end
+
+    # Mails come from "Ariful Islam CRM <noreply@host>" unless the server sets MAILER_SENDER_EMAIL itself.
+    def apply_sender!
+      sender = ArifulCrm::Branding.default_sender
+      return if sender.nil?
+
+      [ApplicationMailer, ConversationReplyMailer].each { |klass| klass.default(from: sender) }
     end
 
     def prepend_once(klass, mod)

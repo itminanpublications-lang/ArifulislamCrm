@@ -27,7 +27,7 @@ function handles(pathname) {
   return pathname === PREFIX || pathname.startsWith(`${PREFIX}/`);
 }
 
-function createBrandRoutes({ chatwoot, brand, send, fail, log, deps }) {
+function createBrandRoutes({ chatwoot, brand, audit = null, send, fail, log, deps }) {
   const { readJsonBody } = deps;
   const admin = createAdminGuard({ chatwoot, fail, deps });
 
@@ -64,6 +64,7 @@ function createBrandRoutes({ chatwoot, brand, send, fail, log, deps }) {
         if (decoded.error) return fail(res, ERROR_STATUS[decoded.error] || 400, decoded.error);
         const result = brand.setLogo(value.slot, decoded.data, who);
         log('info', { msg: 'brand: logo upload', by: who, slot: value.slot, ok: result.ok, error: result.error });
+        if (result.ok && audit) audit.record('logo_changed', who, `Logo uploaded (${value.slot === 'logo_dark' ? 'dark mode' : 'light'}, ${decoded.data.length} bytes)`);
         return answer(res, result);
       });
     }
@@ -87,6 +88,7 @@ function createBrandRoutes({ chatwoot, brand, send, fail, log, deps }) {
         }
         const result = brand.setFavicon({ sizes, original }, who);
         log('info', { msg: 'brand: favicon upload', by: who, ok: result.ok, error: result.error });
+        if (result.ok && audit) audit.record('favicon_changed', who, 'Favicon uploaded');
         return answer(res, result, result.size ? { size: result.size } : {});
       });
     }
@@ -94,6 +96,7 @@ function createBrandRoutes({ chatwoot, brand, send, fail, log, deps }) {
     return post(req, res, (who, value) => {
       const result = brand.reset(value.slot, who);
       log('info', { msg: 'brand: reset', by: who, slot: value.slot, ok: result.ok, error: result.error });
+      if (result.ok && audit) audit.record('brand_reset', who, `Reset to default: ${String(value.slot)}`);
       return answer(res, result);
     });
   }

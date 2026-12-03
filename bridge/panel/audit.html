@@ -1,0 +1,56 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Audit log</title>
+  <link rel="stylesheet" href="settings.css">
+</head>
+<body>
+  <main id="app" class="st-app">
+    <header class="st-top">
+      <h1>Audit log</h1>
+      <a id="back" class="st-link" href="/app/">Back to the CRM</a>
+    </header>
+
+    <p id="notice" class="st-notice" role="status">Loading…</p>
+
+    <div id="main" hidden>
+      <section class="st-card" aria-labelledby="h-filter">
+        <h2 id="h-filter">Filter</h2>
+        <p class="st-hint">Who changed what and when: agent levels and roles, lead stages, labels, SLA targets, Meta settings, logo and favicon. Times are UTC. Only administrators can open this page.</p>
+        <label class="st-field-label" for="f-user">User (email or name)</label>
+        <input id="f-user" class="st-input" type="text" autocomplete="off" maxlength="100">
+        <label class="st-field-label" for="f-kind">Kind</label>
+        <select id="f-kind" class="st-input"><option value="">All</option></select>
+        <label class="st-field-label" for="f-from">From</label>
+        <input id="f-from" class="st-input" type="date">
+        <label class="st-field-label" for="f-to">To</label>
+        <input id="f-to" class="st-input" type="date">
+        <div class="st-row">
+          <button id="apply" type="button" class="st-btn primary">Apply</button>
+          <button id="csv" type="button" class="st-btn">Download CSV</button>
+        </div>
+        <p id="source-note" class="st-hint"></p>
+      </section>
+
+      <section class="st-card" aria-labelledby="h-events">
+        <h2 id="h-events">Events <span id="count"></span></h2>
+        <div class="st-table-wrap">
+          <table class="st-table">
+            <thead><tr><th>Time (UTC)</th><th>Kind</th><th>By</th><th>What</th></tr></thead>
+            <tbody id="rows"></tbody>
+          </table>
+        </div>
+        <p id="empty" class="st-hint" hidden>No events match.</p>
+      </section>
+    </div>
+
+    <p id="status" class="st-status" role="status" aria-live="polite"></p>
+  </main>
+
+  <script src="logic.js"></script>
+  <script src="audit-logic.js"></script>
+  <script src="audit.js"></script>
+</body>
+</html>

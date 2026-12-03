@@ -37,6 +37,8 @@
 
   // The bridge's logo / favicon upload API, for Chatwoot administrators (bridge/panel-brand.js).
   const BRAND_PATH = '/panel/api/brand';
+  const AUDIT_PATH = '/panel/api/audit';
+  const SLA_PATH = '/panel/api/sla';
   const BRAND_SLOTS = ['logo', 'logo_dark', 'favicon'];
 
   // The bridge's WhatsApp calling API (bridge/panel-calls.js).
@@ -350,6 +352,42 @@
       case 'brandReset':
         if (!BRAND_SLOTS.includes(a.slot)) throw new Error('invalid slot');
         return { method: 'POST', path: `${BRAND_PATH}/reset`, body: { account_id: accountId, slot: a.slot } };
+
+      // --- Audit log (administrators only): the bridge's rows and Chatwoot's own rows (the page joins them).
+      case 'auditGet':
+      case 'railsAuditGet': {
+        const params = [];
+        for (const key of ['user', 'kind', 'from', 'to']) {
+          const value = text(a[key]);
+          if (value) params.push(`${key}=${encodeURIComponent(value.slice(0, 100))}`);
+        }
+        if (a.limit !== undefined) params.push(`limit=${idOf('limit', a.limit)}`);
+        if (operation === 'auditGet') params.unshift(`account_id=${accountId}`);
+        return { method: 'GET', path: `${operation === 'auditGet' ? AUDIT_PATH : `${account}/ariful/audit`}${params.length ? `?${params.join('&')}` : ''}` };
+      }
+
+      // --- SLA: targets in minutes per inbox (read by every agent, written by administrators), and the lists the
+      // timers and the breached page are worked out from.
+      case 'slaGet':
+        return { method: 'GET', path: `${SLA_PATH}?account_id=${accountId}` };
+
+      case 'slaSave': {
+        const body = { account_id: accountId, inbox_id: idOf('inbox id', a.inboxId), minutes: null };
+        if (a.minutes !== null && a.minutes !== undefined) {
+          const minutes = Number(a.minutes);
+          if (!Number.isInteger(minutes) || minutes < 1 || minutes > 10080) throw new Error('invalid minutes');
+          body.minutes = minutes;
+        }
+        return { method: 'POST', path: SLA_PATH, body };
+      }
+
+      case 'inboxesList':
+        return { method: 'GET', path: `${account}/inboxes` };
+
+      case 'openConversations': {
+        const page = a.page === undefined ? 1 : idOf('page', a.page);
+        return { method: 'GET', path: `${account}/conversations?status=open&assignee_type=all&page=${page}` };
+      }
 
       case 'conversationShow':
         return { method: 'GET', path: `${account}/conversations/${idOf('conversation id', a.conversationId)}` };
@@ -854,6 +892,8 @@
     CALL_PERMISSION_PATH,
     CALLS_PATH,
     SETTINGS_PATH,
+    AUDIT_PATH,
+    SLA_PATH,
     CALL_ERROR_CODES,
     parseSse,
     formatTimer,

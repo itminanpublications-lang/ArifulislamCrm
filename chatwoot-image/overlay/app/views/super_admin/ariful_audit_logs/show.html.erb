@@ -1,0 +1,59 @@
+<% content_for(:title) { "Audit log" } %>
+
+<%= render "page_header", title: "Audit log",
+           description: "Who changed what and when: levels and roles, lead stages, labels, Super Admin sign-ins and account logins. Settings changes and logo uploads are on the /panel/audit page of each account." %>
+
+<%= render "card", title: "Filter" do %>
+  <%= form_with url: super_admin_ariful_audit_log_path, method: :get, local: true, class: "p-4 flex flex-wrap gap-3 items-end" do %>
+    <label class="text-body-main">User or email<br>
+      <input type="text" name="user" value="<%= @filters[:user] %>" class="border rounded px-2 py-1"></label>
+    <label class="text-body-main">Kind<br>
+      <select name="kind" class="border rounded px-2 py-1">
+        <option value="">All</option>
+        <% @kinds.each do |kind| %>
+          <option value="<%= kind %>" <%= 'selected' if @filters[:kind] == kind %>><%= kind.tr('_', ' ') %></option>
+        <% end %>
+      </select></label>
+    <label class="text-body-main">From<br>
+      <input type="date" name="from" value="<%= @filters[:from] %>" class="border rounded px-2 py-1"></label>
+    <label class="text-body-main">To<br>
+      <input type="date" name="to" value="<%= @filters[:to] %>" class="border rounded px-2 py-1"></label>
+    <label class="text-body-main">Account id<br>
+      <input type="number" name="account_id" value="<%= @filters[:account_id] %>" class="border rounded px-2 py-1" style="width:6rem"></label>
+    <button type="submit" class="border rounded px-3 py-1">Apply</button>
+    <%= link_to "Download CSV", super_admin_ariful_audit_log_path(format: :csv, **@filters.slice(:user, :kind, :from, :to, :account_id)), class: "underline" %>
+  <% end %>
+<% end %>
+
+<%= render "card", title: "Events", count: @rows.size do %>
+  <% if @rows.empty? %>
+    <p class="p-4 text-body-main text-n-slate-11">No events match.</p>
+  <% else %>
+    <div class="relative overflow-x-auto">
+      <%= render "table", caption: "Audit log" do %>
+        <thead>
+          <tr>
+            <th scope="col">When</th>
+            <th scope="col">Kind</th>
+            <th scope="col">By</th>
+            <th scope="col">Account</th>
+            <th scope="col">What</th>
+            <th scope="col">IP</th>
+          </tr>
+        </thead>
+        <tbody>
+          <% @rows.each do |row| %>
+            <tr>
+              <td class="tabular-nums"><%= row[:at].to_s.sub("T", " ").sub("Z", " UTC") %></td>
+              <td><%= row[:kind].to_s.tr('_', ' ') %></td>
+              <td><%= row[:actor] %></td>
+              <td><%= row[:account_id] %></td>
+              <td><%= row[:summary] %></td>
+              <td><%= row[:ip] %></td>
+            </tr>
+          <% end %>
+        </tbody>
+      <% end %>
+    </div>
+  <% end %>
+<% end %>

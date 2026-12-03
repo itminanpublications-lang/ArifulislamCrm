@@ -14,6 +14,7 @@
 // exist. No session at all gets 401. No token, secret or dataset id is ever returned.
 
 const { createAdminGuard } = require('./panel-admin');
+const { describeSettingsChange } = require('./audit');
 
 const PREFIX = '/panel/api/settings';
 const TEST_VALUE = 1500;
@@ -23,7 +24,7 @@ function handles(pathname) {
   return pathname === PREFIX || pathname.startsWith(`${PREFIX}/`);
 }
 
-function createSettingsRoutes({ chatwoot, store, capi, sendEvent, send, fail, log, now = () => Date.now(), deps }) {
+function createSettingsRoutes({ chatwoot, store, capi, sendEvent, audit = null, send, fail, log, now = () => Date.now(), deps }) {
   const { readJsonBody } = deps;
   const sendToMeta = sendEvent || capi.send;
   let testing = false;
@@ -184,8 +185,10 @@ function createSettingsRoutes({ chatwoot, store, capi, sendEvent, send, fail, lo
       const ok = await admin(req, res, body.value.account_id);
       if (!ok) return undefined;
       const { account_id: _ignored, ...input } = body.value;
+      const before = store.view();
       const saved = store.update(input, ok.session.uid);
       if (!saved.ok) return fail(res, saved.errors.includes('write_failed') ? 500 : 400, saved.errors.includes('write_failed') ? 'write_failed' : 'bad_request', { fields: saved.errors });
+      if (audit) audit.record('settings_changed', ok.session.uid, describeSettingsChange(before, saved.settings));
       log('info', { msg: 'settings saved', by: ok.session.uid, dry_run: saved.settings.dryRun, test_mode: saved.settings.testMode, test_code_set: Boolean(saved.settings.testEventCode) });
       return send(res, 200, fullView());
     }

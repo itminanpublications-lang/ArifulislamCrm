@@ -19,7 +19,10 @@ class SuperAdmin::ArifulRolesController < SuperAdmin::ApplicationController
     return back(alert: 'Administrators keep their Chatwoot role; change it in Chatwoot.') if account_user.administrator?
     return back(alert: 'Choose Agent or Manager.') unless ArifulCrm::Roles::SETTABLE_LEVELS.include?(level)
 
+    before = ArifulCrm::Roles.level_of(account_user)
     ArifulCrm::Roles.set_level!(account, account_user.user_id, level)
+    ArifulCrm::AuditLog.record_level(account: account, actor: current_super_admin, target_user: account_user.user,
+                                     from: before, to: level, ip: request.remote_ip)
     Rails.logger.info("[ariful_crm] roles: super admin #{current_super_admin.id} set user #{account_user.user_id} to #{level} in account #{account.id}")
     back(notice: "#{account_user.user.name} is now #{level.capitalize} in #{account.name}.")
   end

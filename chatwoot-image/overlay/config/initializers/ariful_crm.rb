@@ -11,14 +11,25 @@ Rails.application.routes.prepend do
   get '/api/v1/accounts/:account_id/ariful/levels', to: 'api/v1/accounts/ariful_levels#index', defaults: { format: 'json' }
   patch '/api/v1/accounts/:account_id/ariful/levels', to: 'api/v1/accounts/ariful_levels#update', defaults: { format: 'json' }
 
+  # Our audit log (who changed what, when). Administrators only; see ArifulCrm::AuditLog.
+  get '/api/v1/accounts/:account_id/ariful/audit', to: 'api/v1/accounts/ariful_audit#index', defaults: { format: 'json' }
+
   devise_scope :super_admin do
     namespace :super_admin do
       get 'ariful/roles', to: 'ariful_roles#show', as: :ariful_roles
       post 'ariful/roles', to: 'ariful_roles#update'
       get 'ariful/login_log', to: 'ariful_login_logs#show', as: :ariful_login_log
+      get 'ariful/audit_log', to: 'ariful_audit_logs#show', as: :ariful_audit_log
       post 'accounts/:id/ariful_login', to: 'ariful_account_logins#create', as: :ariful_account_login
     end
   end
+end
+
+# A Super Admin signing in to the console is written to the audit log. Never breaks the sign-in.
+Warden::Manager.after_authentication scope: :super_admin do |super_admin, auth, _opts|
+  ArifulCrm::AuditLog.record_super_admin_login(super_admin, auth.request.remote_ip)
+rescue StandardError => e
+  Rails.logger.error("[ariful_crm] super admin login audit failed: #{e.class}: #{e.message}")
 end
 
 Rails.application.config.to_prepare do

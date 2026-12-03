@@ -8,6 +8,7 @@ module ArifulCrm
     def self.prepended(base)
       base.after_create_commit :ariful_join_inboxes_after_create
       base.after_update_commit :ariful_join_inboxes_after_role_change, if: :saved_change_to_role?
+      base.after_update_commit :ariful_audit_role_change, if: :saved_change_to_role?
       base.after_destroy_commit :ariful_forget_level
     end
 
@@ -18,6 +19,12 @@ module ArifulCrm
     end
 
     private
+
+    def ariful_audit_role_change
+      ArifulCrm::AuditLog.record_role(self)
+    rescue StandardError => e
+      Rails.logger.error("[ariful_crm] audit role change failed: #{e.class}: #{e.message}")
+    end
 
     def ariful_join_inboxes_after_create
       ariful_join_inboxes

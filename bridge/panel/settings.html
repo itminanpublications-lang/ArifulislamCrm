@@ -113,6 +113,26 @@
         <p id="brand-audit-empty" class="st-hint" hidden>No changes yet.</p>
       </section>
 
+      <section id="sla-card" class="st-card" aria-labelledby="h-sla" hidden>
+        <h2 id="h-sla">SLA: first-response target</h2>
+        <p class="st-hint">The minutes an agent has to send the first reply, per inbox. Leave empty for no target. The Lead Panel shows a timer or a "Breached" badge, and the "SLA breached" page lists the conversations that ran out of time. The clock runs around the clock (no business hours).</p>
+        <div class="st-table-wrap">
+          <table class="st-table">
+            <thead><tr><th>Inbox</th><th>Target (minutes)</th><th></th></tr></thead>
+            <tbody id="sla-rows"></tbody>
+          </table>
+        </div>
+        <p id="sla-empty" class="st-hint" hidden>No inboxes found.</p>
+        <p id="sla-status" class="st-status" role="status" aria-live="polite"></p>
+        <div class="st-row"><a id="sla-link" class="st-link" href="/panel/sla">Open the "SLA breached" page</a></div>
+      </section>
+
+      <section id="audit-card" class="st-card" aria-labelledby="h-audit-link" hidden>
+        <h2 id="h-audit-link">Audit log</h2>
+        <p class="st-hint">Who changed what and when. You can filter it and download it as CSV.</p>
+        <div class="st-row"><a id="audit-link" class="st-link" href="/panel/audit">Open the audit log</a></div>
+      </section>
+
       <section class="st-card" aria-labelledby="h-events">
         <h2 id="h-events">Last 20 events</h2>
         <div class="st-table-wrap">
@@ -131,5 +151,6 @@
   <script src="logic.js"></script>
   <script src="settings.js"></script>
   <script src="brand-ui.js"></script>
+  <script src="sla-ui.js"></script>
 </body>
 </html>

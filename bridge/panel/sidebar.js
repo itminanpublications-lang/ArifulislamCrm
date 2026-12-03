@@ -16,6 +16,7 @@
   'use strict';
 
   const L = root.PanelLogic || (typeof require === 'function' ? require('./logic') : null);
+  const SLA = root.SlaLogic || (typeof require === 'function' ? require('./sla-logic') : null);
 
   const TEXT = {
     title: 'Lead Panel',
@@ -157,6 +158,7 @@
       newLabelOpen: false,
       newLabelName: '',
       callPerm: null,
+      sla: null,
       pendingStage: null,
       busy: false,
       loadToken: 0
@@ -212,6 +214,12 @@
     header.appendChild(headRight);
     container.appendChild(header);
 
+    // The first-response SLA badge (our own simple SLA, sla-logic.js): hidden when the inbox has no target.
+    const slaLine = el('p', 'ariful-sb-sla');
+    slaLine.hidden = true;
+    slaLine.setAttribute('role', 'status');
+    container.appendChild(slaLine);
+
     const tabBar = el('div', 'ariful-sb-tabs');
     tabBar.setAttribute('role', 'tablist');
     const tabButtons = {};
@@ -228,6 +236,35 @@
     const body = el('div', 'ariful-sb-body');
     container.appendChild(body);
     container.appendChild(statusLine);
+
+    // --- SLA badge ---
+
+    function updateSla() {
+      const info = state.sla;
+      if (!SLA || !info) {
+        slaLine.hidden = true;
+        return;
+      }
+      const result = SLA.evaluate(info.conversation, info.targets[String(info.conversation.inbox_id)], Number(deps.now ? deps.now() : Date.now()));
+      slaLine.hidden = result.state === 'none';
+      slaLine.className = `ariful-sb-sla ${result.state}`;
+      slaLine.textContent = result.label;
+    }
+
+    async function loadSla(ctx, conversation) {
+      try {
+        const answer = await request('slaGet', { accountId: ctx.accountId });
+        if (!stillCurrent(ctx)) return;
+        const targets = answer && answer.targets && typeof answer.targets === 'object' ? answer.targets : {};
+        state.sla = {
+          conversation: { created_at: conversation.created_at, first_reply_created_at: conversation.first_reply_created_at, inbox_id: conversation.inbox_id },
+          targets
+        };
+      } catch {
+        if (stillCurrent(ctx)) state.sla = null;
+      }
+      updateSla();
+    }
 
     // --- status and busy ---
 
@@ -677,6 +714,8 @@
       state.newLabelName = '';
       state.accountLabels = null;
       state.callPerm = null;
+      state.sla = null;
+      updateSla();
       settingsLink.hidden = true;
       setStatus('', '');
       draw();
@@ -711,7 +750,8 @@
       const [all, admin] = await Promise.allSettled([
         request('accountLabels', { accountId }),
         request('settingsAccess', { accountId }),
-        loadCallPermission(ctx)
+        loadCallPermission(ctx),
+        loadSla(ctx, conversation)
       ]);
       if (token !== state.loadToken) return;
       if (all.status === 'fulfilled' && all.value && Array.isArray(all.value.payload)) state.accountLabels = all.value.payload;
@@ -733,6 +773,7 @@
       element: container,
       load,
       reload,
+      updateSla,
       state,
       currentConversationId: () => (state.ctx ? state.ctx.conversationId : null)
     };
@@ -818,6 +859,8 @@
       if (shownKey !== key) {
         shownKey = key;
         sidebar.load({ accountId, conversationId });
+      } else {
+        sidebar.updateSla(); // the timer moves on with every look at the page
       }
     }
 

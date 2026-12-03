@@ -29,7 +29,7 @@ module ArifulCrm
     end
 
     # Returns { status:, body: }. `actor` is the administrator's AccountUser.
-    def apply(account:, actor:, level:, user_id: nil, email: nil)
+    def apply(account:, actor:, level:, user_id: nil, email: nil, ip: nil)
       level = level.to_s
       return failure(422, 'invalid_level') unless LEVELS.include?(level)
 
@@ -38,21 +38,28 @@ module ArifulCrm
       return failure(409, 'self_change') if target.user_id == actor.user_id && level != Roles::ADMINISTRATOR
       return failure(409, 'last_administrator') if target.administrator? && level != Roles::ADMINISTRATOR && last_administrator?(account, target)
 
+      before = Roles.level_of(target)
       ActiveRecord::Base.transaction do
-        if level == Roles::ADMINISTRATOR
-          target.update!(role: :administrator) unless target.administrator?
-          Roles.clear_level!(account, target.user_id)
-        else
-          target.update!(role: :agent) if target.administrator?
-          Roles.set_level!(account, target.user_id, level)
-        end
+        # one "level_changed" row below instead of a second "role_changed" row from the AccountUser hook
+        AuditLog.suppress { change_level!(account, target, level) }
       end
+      AuditLog.record_level(account: account, actor: actor.user, target_user: target.user, from: before, to: level, ip: ip)
 
       Rails.logger.info("[ariful_crm] levels: administrator #{actor.user_id} set user #{target.user_id} to #{level} in account #{account.id}")
       current = AccountUser.find_by(id: target.id)
       { status: 200, body: { user_id: target.user_id, email: target.user.email, role: current.role, level: Roles.level_of(current) } }
     rescue ActiveRecord::RecordInvalid => e
       failure(422, 'invalid', e.message)
+    end
+
+    def change_level!(account, target, level)
+      if level == Roles::ADMINISTRATOR
+        target.update!(role: :administrator) unless target.administrator?
+        Roles.clear_level!(account, target.user_id)
+      else
+        target.update!(role: :agent) if target.administrator?
+        Roles.set_level!(account, target.user_id, level)
+      end
     end
 
     def find_target(account, user_id, email)

@@ -18,7 +18,8 @@ class Api::V1::Accounts::ArifulLevelsController < Api::V1::Accounts::BaseControl
       actor: Current.account_user,
       level: params[:level],
       user_id: params[:user_id],
-      email: params[:email]
+      email: params[:email],
+      ip: request.remote_ip
     )
     render json: result[:body], status: result[:status]
   end

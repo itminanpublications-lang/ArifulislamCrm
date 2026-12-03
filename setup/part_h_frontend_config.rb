@@ -1,7 +1,9 @@
 # Part H - the dashboard side of the branding and the Agents "Level" dropdown. No source file is modified.
 #
-#   DASHBOARD_SCRIPTS  the ten lines that load our files from /panel/ (ui-tweaks, call widget, sidebar,
+#   DASHBOARD_SCRIPTS  the twelve lines that load our files from /panel/ (ui-strings, ui-tweaks, call widget, sidebar,
 #                      agents-manager). docs/dashboard-scripts-ui-tweaks.md has the same list.
+#   INSTALLATION_NAME, BRAND_NAME
+#                      our name (the customer chat widget, the survey page and many dashboard texts read it).
 #   BRAND_URL, WIDGET_BRAND_URL, TERMS_URL, PRIVACY_URL
 #                      where Chatwoot's own links (login page footer, widget "powered by", terms, privacy)
 #                      point. Chatwoot's defaults are its own website; here they point at our own address.
@@ -16,9 +18,11 @@ BASE_URL = (ENV['ARIFUL_BASE_URL'].presence || 'https://crm.itminanpublications.
 
 DASHBOARD_SCRIPTS_VALUE = [
   '<link rel="stylesheet" href="/panel/ui-tweaks.css">',
+  '<script src="/panel/ui-strings.js" defer></script>',
   '<script src="/panel/ui-tweaks.js" defer></script>',
   '<link rel="stylesheet" href="/panel/call-widget.css">',
   '<script src="/panel/logic.js" defer></script>',
+  '<script src="/panel/sla-logic.js" defer></script>',
   '<script src="/panel/softphone.js" defer></script>',
   '<script src="/panel/call-widget.js" defer></script>',
   '<link rel="stylesheet" href="/panel/sidebar.css">',
@@ -28,6 +32,9 @@ DASHBOARD_SCRIPTS_VALUE = [
 ].join("\n").freeze
 
 TARGETS = {
+  # the widget's and survey's "Powered by" text and the dashboard's "Chatwoot" words follow these two
+  'INSTALLATION_NAME' => 'Ariful Islam CRM',
+  'BRAND_NAME' => 'Ariful Islam CRM',
   'DASHBOARD_SCRIPTS' => DASHBOARD_SCRIPTS_VALUE,
   'BRAND_URL' => BASE_URL,
   'WIDGET_BRAND_URL' => BASE_URL,

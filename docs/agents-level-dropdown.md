@@ -37,7 +37,7 @@ using the level that `docs/manager-role.md` describes. Nothing is rebuilt and no
 ## What you need to do (nothing was applied to the live system)
 
 1. Deploy the image `4.20.2-ce.4` (built by `.github/workflows/build-chatwoot.yml`).
-2. Set `DASHBOARD_SCRIPTS` to the ten lines of `docs/dashboard-scripts-ui-tweaks.md` (or run
+2. Set `DASHBOARD_SCRIPTS` to the twelve lines of `docs/dashboard-scripts-ui-tweaks.md` (or run
    `setup/part_h_frontend_config.rb`).
 3. Hard-refresh the dashboard.
 

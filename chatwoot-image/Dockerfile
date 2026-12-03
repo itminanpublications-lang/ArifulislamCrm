@@ -20,7 +20,7 @@ COPY overlay/ /app/
 RUN test -f /app/LICENSE && test ! -e /app/enterprise
 
 # Our own Ruby must at least parse; the CI boot test then loads it for real.
-RUN for f in /app/config/initializers/ariful_crm.rb /app/lib/ariful_crm/*.rb /app/app/controllers/super_admin/ariful_*.rb /app/app/controllers/api/v1/accounts/ariful_*.rb; do ruby -c "$f" > /dev/null || exit 1; done
+RUN for f in /app/config/initializers/ariful_*.rb /app/lib/ariful_crm/*.rb /app/app/controllers/super_admin/ariful_*.rb /app/app/controllers/api/v1/accounts/ariful_*.rb; do ruby -c "$f" > /dev/null || exit 1; done
 
 # Our brand files must be in the image: Super Admin has these three paths written into its
 # templates, and the login page reads the same paths from the LOGO settings (setup/part_g_logo.rb).

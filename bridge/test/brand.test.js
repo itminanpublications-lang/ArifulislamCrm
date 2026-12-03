@@ -555,7 +555,7 @@ test('settings.html: the Logo part has no inline script or style, loads only our
   const html = read(PANEL, 'settings.html');
   assert.doesNotMatch(html, /<script(?![^>]*\bsrc=)[^>]*>/i);
   assert.doesNotMatch(html, /\sstyle\s*=|\son[a-z]+\s*=/i);
-  assert.deepEqual([...html.matchAll(/<script\b[^>]*\bsrc\s*=\s*["']([^"']+)["']/gi)].map((m) => m[1]), ['logic.js', 'settings.js', 'brand-ui.js']);
+  assert.deepEqual([...html.matchAll(/<script\b[^>]*\bsrc\s*=\s*["']([^"']+)["']/gi)].map((m) => m[1]), ['logic.js', 'settings.js', 'brand-ui.js', 'sla-ui.js']);
   const ids = new Set([...html.matchAll(/\bid="([\w-]+)"/g)].map((m) => m[1]));
   for (const [, id] of stripComments(read(PANEL, 'brand-ui.js')).matchAll(/\$\('([\w-]+)'\)/g)) assert.ok(ids.has(id), `brand-ui.js looks up #${id}`);
   assert.match(html, /id="brand-card"[^>]*\bhidden\b/, 'hidden until the bridge says this is an administrator');

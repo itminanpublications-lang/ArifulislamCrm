@@ -1,4 +1,4 @@
-# Branding and paywall clean-up: what is covered, what is not (image 4.20.2-ce.4)
+# Branding and paywall clean-up: what is covered, what is not (image 4.20.2-ce.5)
 
 ## How it is applied, and why it is not a frontend rebuild
 
@@ -17,7 +17,7 @@ So the changes are made by three layers:
 
 | Layer | What | Where |
 |---|---|---|
-| 1. Rails overlay (in the image) | Super Admin views, English locale texts, the levels endpoint | `chatwoot-image/overlay/` |
+| 1. Rails overlay (in the image) | Super Admin views, mail templates, mail subjects and sender, all-language text scrub, the levels endpoint, the audit log | `chatwoot-image/overlay/` |
 | 2. Dashboard scripts (served by the bridge) | text replacement, paywall hiding, the Level dropdown | `bridge/panel/*.js,*.css` via `DASHBOARD_SCRIPTS` |
 | 3. Installation settings | logo, brand links | `setup/part_g_logo.rb`, `setup/part_h_frontend_config.rb` |
 
@@ -53,23 +53,51 @@ Nothing enterprise is read, copied or switched on. No paywalled feature is unloc
   with `ARIFUL_BASE_URL`, `ARIFUL_TERMS_URL`, `ARIFUL_PRIVACY_URL`). **Not applied to the live system.**
 - **Error pages:** the static pages in `public/` (404, 422, 500, ...) contain no "Chatwoot" text.
 
+### Added in image 4.20.2-ce.5
+
+- **Mails.** The five templates that said "Chatwoot" are overridden (`app/views/layouts/mailer/base.liquid`, the three
+  administrator notification mails, the confirmation mail). The mail **subjects** (hard-coded in Ruby, for example
+  "Your Chatwoot account deletion has been scheduled") are rebranded by `ArifulCrm::MailerBrand`, which wraps the one
+  method every notification mail goes through. The **sender text** becomes `Ariful Islam CRM <noreply@your-host>` when
+  `MAILER_SENDER_EMAIL` is not set (host taken from `FRONTEND_URL`). The `hello@chatwoot.com` line of the inactivity
+  mail is replaced by "contact your account administrator".
+- **All shipped languages (Rails side, mails and system texts).** At boot every translation of every language,
+  Bengali (bn) included, is scanned and the capitalised word "Chatwoot" in a text is replaced by "Ariful Islam CRM"
+  (`ArifulCrm::Branding.rebrand_translations!`, `config/initializers/ariful_i18n_brand.rb`). Header names
+  (`X-Chatwoot-...`), folder names (`chatwoot/tools`) and longer words (`ChatwootHub`) are left alone.
+- **Customer chat widget and survey page.** Their texts already follow `INSTALLATION_NAME` / `BRAND_NAME` (they
+  replace the word themselves), and the "Powered by" link follows `WIDGET_BRAND_URL`. `setup/part_h_frontend_config.rb`
+  now also sets `INSTALLATION_NAME` and `BRAND_NAME` to "Ariful Islam CRM", so the widget, the survey page and the
+  mails say our name. Nothing is patched in the widget.
+- **Dashboard, other languages.** `bridge/panel/ui-strings.js` (generated from Chatwoot's own locale files by
+  `bridge/tools/gen-ui-strings.js`, keys only, no sentences) lets the script recognise the shipped sentences of every
+  language, Bengali included, and the paywall sentences of every language.
+
 ### NOT covered (honest list)
 
+- **The widget footer cannot be removed.** Hiding "Powered by ..." is the `disableBranding` feature, which is an
+  enterprise feature flag; we do not enable it. The footer stays, but it now says "Powered by Ariful Islam CRM" and
+  links to `WIDGET_BRAND_URL`. Chatwoot appends `utm_...` parameters to that link; they are not removed.
+- **`MAILER_SENDER_EMAIL` is yours to set.** The default sender above needs a real mailbox on your SMTP service.
+  Set `MAILER_SENDER_EMAIL` in the Rails environment (docs only, not applied) to the address you really send from.
+- **Other mails.** The conversation reply / transcript mails and the contact import mails have no "Chatwoot" in their
+  templates, but any text a customer or agent wrote is of course not changed. Their sender follows the default above.
 - **Text built from pieces or with markup/placeholders** outside the settings-style pages (conversation, contact and
   dashboard pages): the script only replaces exact known sentences there, so that customers' words are never touched.
-- **Other languages.** Known sentences and the Rails override are English. (Our dashboard is used in English.)
-- **Emails** (Chatwoot's mail templates: account deletion notices, conversation transcript / reply footers, the
-  confirmation mail uses `BRAND_NAME` but has a "Chatwoot" fallback). Not overridden.
-- **Widget and survey bundles** (the customer-facing chat widget, CSAT survey page): separate bundles, not loaded
-  with `DASHBOARD_SCRIPTS`. Their "Powered by" link follows `WIDGET_BRAND_URL`; the text is not changed.
+  Known leftover: the Year in Review share text (a placeholder sentence on a non-settings page).
+- **Placeholder sentences.** 8 English dashboard/widget/survey sentences with "Chatwoot" also have a placeholder
+  (504 across all languages). The generic replacement handles them only on settings, login, onboarding, captain,
+  campaigns, portals, reports and Super Admin pages.
+- **Widget and survey, other pieces.** Strings inside their bundles that do not run through the name replacement,
+  and anything in the customer's own website code, are not touched. Not checked on a live widget.
 - **Images:** any Chatwoot logo inside an image (use the `LOGO*` settings; done by `part_g_logo.rb`).
 - **Other `en.yml` leaves** that mention Chatwoot as a technical name: the header names `X-Chatwoot-*` and the tools
   folder `chatwoot/tools` are left alone on purpose.
 - **A very short flash** of the old text can show on slow devices (the script runs after the page loads). Links are
   hidden by CSS before it runs.
-- **Not verified in a real browser:** every selector, label and page path used by the scripts comes from reading
-  Chatwoot v4.20.2's source and fake-page tests. The Rails views and locale are checked in CI
-  (`chatwoot-image/test/ariful_levels_check.rb`), not on the live system.
+- **Not verified in a real browser or a real mailbox:** every selector, label and page path used by the scripts comes
+  from reading Chatwoot v4.20.2's source and fake-page tests. The Rails views, locales, mail subjects and sender are
+  checked in CI (`ariful_audit_check.rb`, `ariful_levels_check.rb`), not on the live system, and no mail was sent.
 
 ## 2. "Upgrade now" and paywall prompts
 
@@ -85,12 +113,20 @@ Nothing enterprise is read, copied or switched on. No paywalled feature is unloc
 - Menu entries that lead to paid-only pages (`custom-roles`, `sla`, `audit-logs`, `billing`, `captain`, `companies`).
 - Super Admin: the "Switch to Enterprise edition" buttons.
 
+### Pages that become empty
+
+When hiding a paywall leaves a block with no text and no form field, the script puts one short neutral line in
+it: "This feature is not available in Ariful Islam CRM." (`ui-tweaks.js`, `noteIfEmpty`). It is added once, only
+where something was hidden, never when other text or an input remains.
+
 ### NOT covered
 
-- A paywall page whose whole content is a prompt shows up **empty** instead of the prompt (the menu entry is hidden,
-  so it is rarely opened).
-- A prompt worded differently in a later Chatwoot version, in another language, or built with a placeholder
-  (for example a sentence with a number in it) is not matched.
+- A prompt worded differently in a later Chatwoot version is not matched (the sets are generated from v4.20.2;
+  re-run `bridge/tools/gen-ui-strings.js` after an upgrade).
+- Paywall sentences with a placeholder: the scan of v4.20.2 found none among the PAYWALL / UPGRADE / PAID_PLAN /
+  PREMIUM keys, so nothing is matched by pattern.
+- Short non-English "Upgrade" button labels that are not in our label list are only hidden when their sentence is in
+  the generated paywall set.
 - A short label that is not an upgrade label (for example the word "Premium" on a badge) is left alone on purpose.
 - Features that are really paid stay locked: nothing is unlocked.
 
@@ -109,4 +145,5 @@ Covered in section 1 (Super Admin). Not covered: the Super Admin dashboard widge
   (fake page, no browser).
 - CI (`build-chatwoot.yml`): the image is built, booted against Postgres + Redis, and
   `ariful_levels_check.rb` checks the levels endpoint, the Super Admin pages (no `chatwoot.com`, `github.com`,
-  Discord, support widget; our title and icons) and the English text override.
+  Discord, support widget; our title and icons) and the English text override; `ariful_audit_check.rb` checks the mail
+  subjects and bodies, the default sender, the all-language text scrub and the audit log (`docs/audit-log.md`).

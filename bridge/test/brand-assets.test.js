@@ -76,8 +76,8 @@ test('settings.html: no inline script, style or handler, loads only logic.js, se
   const html = read('settings.html');
   assert.doesNotMatch(html, /<style\b|\sstyle\s*=|\son[a-z]+\s*=|javascript:|<iframe|<form\b/i);
   assert.doesNotMatch(html, /(src|href)\s*=\s*["'](https?:)?\/\//i);
-  assert.deepEqual([...html.matchAll(/<script\b[^>]*\bsrc\s*=\s*["']([^"']+)["']/gi)].map((m) => m[1]), ['logic.js', 'settings.js', 'brand-ui.js']);
-  assert.equal((html.match(/<script\b/gi) || []).length, 3);
+  assert.deepEqual([...html.matchAll(/<script\b[^>]*\bsrc\s*=\s*["']([^"']+)["']/gi)].map((m) => m[1]), ['logic.js', 'settings.js', 'brand-ui.js', 'sla-ui.js']);
+  assert.equal((html.match(/<script\b/gi) || []).length, 4);
   const ids = new Set([...html.matchAll(/\sid="([\w-]+)"/g)].map((m) => m[1]));
   for (const [, id] of stripComments(read('settings.js')).matchAll(/\$\('([\w-]+)'\)/g)) assert.ok(ids.has(id), `settings.js looks up #${id}`);
   assert.doesNotMatch(read('settings.css').replace(/\/\*[\s\S]*?\*\//g, ''), /url\(|@import/i);

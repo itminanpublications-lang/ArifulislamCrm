@@ -12,14 +12,16 @@ database; applying it is a separate, deliberate step.
 
 Chatwoot's installation setting `DASHBOARD_SCRIPTS` is added as the last items of
 `<body>` on every dashboard page (not on sensitive pages such as the login
-token pages). Set it to these ten lines, exactly and in this order (`defer` scripts run
+token pages). Set it to these twelve lines, exactly and in this order (`defer` scripts run
 in order, so `logic.js` and `softphone.js` must come before the scripts that use them):
 
 ```html
 <link rel="stylesheet" href="/panel/ui-tweaks.css">
+<script src="/panel/ui-strings.js" defer></script>
 <script src="/panel/ui-tweaks.js" defer></script>
 <link rel="stylesheet" href="/panel/call-widget.css">
 <script src="/panel/logic.js" defer></script>
+<script src="/panel/sla-logic.js" defer></script>
 <script src="/panel/softphone.js" defer></script>
 <script src="/panel/call-widget.js" defer></script>
 <link rel="stylesheet" href="/panel/sidebar.css">
@@ -28,6 +30,8 @@ in order, so `logic.js` and `softphone.js` must come before the scripts that use
 <script src="/panel/agents-manager.js" defer></script>
 ```
 
+- `ui-strings.js`: generated list of the shipped sentences of every language (keys only); must come before `ui-tweaks.js`.
+- `sla-logic.js`: the first-response SLA arithmetic (`docs/sla.md`); the Lead Panel's SLA badge needs it.
 - `ui-tweaks.*`: hides "Upgrade" blocks and paywall sentences, shows our name.
 - `agents-manager.*`: the Administrator / Manager / Agent "Level" dropdown on Settings > Agents
   (`docs/agents-level-dropdown.md`). It does nothing on other pages.
@@ -46,9 +50,11 @@ All are relative to the CRM's own address, so there is no domain to edit.
 ```ruby
 value = [
   '<link rel="stylesheet" href="/panel/ui-tweaks.css">',
+  '<script src="/panel/ui-strings.js" defer></script>',
   '<script src="/panel/ui-tweaks.js" defer></script>',
   '<link rel="stylesheet" href="/panel/call-widget.css">',
   '<script src="/panel/logic.js" defer></script>',
+  '<script src="/panel/sla-logic.js" defer></script>',
   '<script src="/panel/softphone.js" defer></script>',
   '<script src="/panel/call-widget.js" defer></script>',
   '<link rel="stylesheet" href="/panel/sidebar.css">',
@@ -102,13 +108,13 @@ change layout, colours or fonts. It makes no network request and stores nothing.
   (for example a sentence with a link in the middle), is not an exact match, so on
   conversation/contact/dashboard pages it stays. On settings pages the word is still
   replaced piece by piece.
-- Other languages: the 50 known sentences are English. The generic replacement works
-  in any language, but only on the pages listed above.
-- Paywall sentences are matched by their exact English text (`PAYWALL_STRINGS`, generated from
-  Chatwoot v4.20.2's locale files). A sentence a later Chatwoot version words differently, or
-  a language other than English, is not matched; only buttons with an "Upgrade"-style label are.
-- If a paywall block is also the whole page (Custom Roles), the page shows empty
-  instead of the paywall; the menu entry is hidden, so it is rarely opened.
+- Other languages: `ui-strings.js` (generated from the shipped locale files) lets it recognise the known and
+  paywall sentences of every language. Text it does not know is only replaced on the pages listed above.
+- Paywall sentences are matched by their exact text (English: `PAYWALL_STRINGS`; every language: the generated
+  `ui-strings.js`), from Chatwoot v4.20.2's locale files. A sentence a later Chatwoot version words differently is
+  not matched; only buttons with an "Upgrade"-style label are.
+- If a paywall block is also the whole page (Custom Roles), the page shows one neutral line,
+  "This feature is not available in Ariful Islam CRM.", instead of an empty page.
 - A name typed by a user, such as an inbox or agent called "Chatwoot", is shown
   changed on settings pages.
 - Strings inside images and the Chatwoot logo (set `LOGO`, `LOGO_DARK`,

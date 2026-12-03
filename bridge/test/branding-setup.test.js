@@ -23,9 +23,11 @@ function walk(dir, out = []) {
 
 const SCRIPT_LINES = [
   '<link rel="stylesheet" href="/panel/ui-tweaks.css">',
+  '<script src="/panel/ui-strings.js" defer></script>',
   '<script src="/panel/ui-tweaks.js" defer></script>',
   '<link rel="stylesheet" href="/panel/call-widget.css">',
   '<script src="/panel/logic.js" defer></script>',
+  '<script src="/panel/sla-logic.js" defer></script>',
   '<script src="/panel/softphone.js" defer></script>',
   '<script src="/panel/call-widget.js" defer></script>',
   '<link rel="stylesheet" href="/panel/sidebar.css">',
@@ -34,14 +36,14 @@ const SCRIPT_LINES = [
   '<script src="/panel/agents-manager.js" defer></script>'
 ];
 
-test('DASHBOARD_SCRIPTS: the ten lines are the same in the docs and in setup/part_h_frontend_config.rb, in order', () => {
+test('DASHBOARD_SCRIPTS: the twelve lines are the same in the docs and in setup/part_h_frontend_config.rb, in order', () => {
   const docs = read('docs', 'dashboard-scripts-ui-tweaks.md');
   const block = docs.match(/```html\n([\s\S]*?)\n```/)[1].split('\n');
   assert.deepEqual(block, SCRIPT_LINES);
   const ruby = read('setup', 'part_h_frontend_config.rb');
   const rubyLines = [...ruby.matchAll(/^\s*'(<(?:link|script)[^']*)'/gm)].map((m) => m[1]);
   assert.deepEqual(rubyLines, SCRIPT_LINES);
-  // the docs' console example lists the same ten lines
+  // the docs' console example lists the same twelve lines
   const example = docs.match(/value = \[([\s\S]*?)\]\.join/)[1];
   assert.deepEqual([...example.matchAll(/'(<(?:link|script)[^']*)'/g)].map((m) => m[1]), SCRIPT_LINES);
 });
@@ -52,14 +54,16 @@ test('every file the lines load exists, logic.js comes before the scripts that u
     assert.ok(fs.existsSync(path.join(ROOT, 'bridge', 'panel', file)), file);
   }
   const names = SCRIPT_LINES.map((l) => l.match(/\/panel\/([^"]+)"/)[1]);
+  assert.ok(names.indexOf('ui-strings.js') < names.indexOf('ui-tweaks.js'));
   assert.ok(names.indexOf('logic.js') < names.indexOf('sidebar.js'));
+  assert.ok(names.indexOf('sla-logic.js') < names.indexOf('sidebar.js'));
   assert.ok(names.indexOf('logic.js') < names.indexOf('agents-manager.js'));
 });
 
-test('part_h sets only the five known settings and nothing else', () => {
+test('part_h sets only the seven known settings and nothing else', () => {
   const ruby = read('setup', 'part_h_frontend_config.rb');
-  for (const name of ['DASHBOARD_SCRIPTS', 'BRAND_URL', 'WIDGET_BRAND_URL', 'TERMS_URL', 'PRIVACY_URL']) assert.match(ruby, new RegExp(`'${name}' =>`));
-  assert.equal([...ruby.matchAll(/^\s*'([A-Z_]+)' =>/gm)].length, 5);
+  for (const name of ['INSTALLATION_NAME', 'BRAND_NAME', 'DASHBOARD_SCRIPTS', 'BRAND_URL', 'WIDGET_BRAND_URL', 'TERMS_URL', 'PRIVACY_URL']) assert.match(ruby, new RegExp(`'${name}' =>`));
+  assert.equal([...ruby.matchAll(/^\s*'([A-Z_]+)' =>/gm)].length, 7);
   assert.doesNotMatch(ruby, /chatwoot\.com/i, 'no Chatwoot address is written');
   assert.doesNotMatch(ruby.replace(/^\s*#.*$/gm, ''), /ENTERPRISE|INSTALLATION_PRICING_PLAN|PREMIUM/i, 'no plan setting is touched');
 });
@@ -107,8 +111,9 @@ test('the levels endpoint refuses everybody but an administrator, and Dockerfile
   assert.match(controller, /status: :forbidden/);
   assert.match(read('chatwoot-image', 'Dockerfile'), /controllers\/api\/v1\/accounts\/ariful_\*\.rb/);
   const workflow = read('.github', 'workflows', 'build-chatwoot.yml');
-  assert.match(workflow, /IMAGE_TAG: 4\.20\.2-ce\.4/);
+  assert.match(workflow, /IMAGE_TAG: 4\.20\.2-ce\.5/);
   assert.match(workflow, /ariful_levels_check\.rb/);
+  assert.match(workflow, /ariful_audit_check\.rb/);
   assert.match(workflow, /Frontend rebuild probe/);
 });
 
@@ -118,4 +123,32 @@ test('the docs say what is covered and not covered, and that nothing was applied
   assert.match(doc, /rebuild was not attempted/i);
   assert.match(doc, /Not applied to the live system/i);
   assert.match(read('docs', 'agents-level-dropdown.md'), /Not verified/);
+});
+
+test('mailer overlay views carry our name and no Chatwoot text; brand + audit files are in the overlay', () => {
+  const overlay = path.join(ROOT, 'chatwoot-image', 'overlay');
+  const mailViews = walk(path.join(overlay, 'app', 'views')).filter((f) => f.endsWith('.liquid') || (f.endsWith('.erb') && f.split(path.sep).includes('mailer')));
+  assert.ok(mailViews.length >= 5, 'the five mail templates');
+  for (const file of mailViews) {
+    const text = fs.readFileSync(file, 'utf8');
+    const output = text.replace(/\{%\s*comment\s*%\}[\s\S]*?\{%\s*endcomment\s*%\}/g, '').replace(/<%#[\s\S]*?%>/g, '').replace(/\{%[\s\S]*?%\}|\{\{[\s\S]*?\}\}|<%[\s\S]*?%>/g, '');
+    assert.doesNotMatch(output, /Chatwoot|chatwoot\.com/i, path.relative(ROOT, file));
+  }
+  for (const f of ['lib/ariful_crm/mailer_brand.rb', 'lib/ariful_crm/audit_log.rb', 'lib/ariful_crm/audit_hooks.rb', 'config/initializers/ariful_i18n_brand.rb',
+    'app/controllers/api/v1/accounts/ariful_audit_controller.rb', 'app/controllers/super_admin/ariful_audit_logs_controller.rb', 'app/views/super_admin/ariful_audit_logs/show.html.erb']) {
+    assert.ok(fs.existsSync(path.join(overlay, f)), f);
+  }
+  const init = read('chatwoot-image', 'overlay', 'config', 'initializers', 'ariful_crm.rb');
+  assert.match(init, /get '\/api\/v1\/accounts\/:account_id\/ariful\/audit'/);
+  assert.match(init, /get 'ariful\/audit_log'/);
+  assert.match(init, /after_authentication scope: :super_admin/);
+});
+
+test('the audit API refuses everybody but an administrator; the Super Admin page is Super Admin only', () => {
+  const api = read('chatwoot-image', 'overlay', 'app', 'controllers', 'api', 'v1', 'accounts', 'ariful_audit_controller.rb');
+  assert.match(api, /Current\.account_user&\.administrator\?/);
+  assert.match(api, /status: :forbidden/);
+  assert.match(api, /account_id: Current\.account\.id/, 'rows are limited to the account in the URL');
+  assert.match(read('chatwoot-image', 'overlay', 'app', 'controllers', 'super_admin', 'ariful_audit_logs_controller.rb'), /include ArifulCrm::SuperAdminOnly/);
+  assert.match(read('chatwoot-image', 'overlay', 'lib', 'ariful_crm', 'super_admin_navigation.rb'), /Audit log/);
 });

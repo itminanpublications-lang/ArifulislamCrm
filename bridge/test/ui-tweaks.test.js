@@ -42,6 +42,8 @@ class El {
     for (const child of children) this.append(child);
   }
   get className() { return [...this.classes].join(' '); }
+  set className(value) { this.classes = new Set(String(value).split(/\s+/).filter(Boolean)); }
+  appendChild(child) { return this.append(child); }
   append(child) {
     const node = typeof child === 'string' ? new Text(child) : child;
     node.parentNode = this;
@@ -350,6 +352,78 @@ test('"Open billing" and "View plans in Shopify" buttons count as upgrade button
     T.scan(el('main', {}, block), ctx(SETTINGS));
     assert.equal(isHidden(block) || isHidden(button), true, label);
   }
+});
+
+// --- other languages, and a page that became empty ---------------------------------------------------------------
+
+const BN_POWERED = 'Chatwoot দ্বারা পরিচালিত';
+const BN_SAML = 'SAML সিঙ্গেল সাইন-অন এবং অন্যান্য উন্নত নিরাপত্তা বৈশিষ্ট্যগুলিতে অ্যাক্সেস পেতে একটি এন্টারপ্রাইজ প্ল্যানে আপগ্রেড করুন।.';
+
+test('a shipped sentence of another language (Bengali) that says Chatwoot is rebranded on every page', () => {
+  const node = new Text(BN_POWERED);
+  el('div', {}, node);
+  const next = T.nextText(node, CONVERSATIONS);
+  assert.ok(next && next.startsWith(T.BRAND), next);
+  // an unknown sentence with the word is still left alone on a conversation page
+  const other = new Text('Chatwoot is a word a customer typed');
+  el('div', {}, other);
+  assert.equal(T.nextText(other, CONVERSATIONS), null);
+});
+
+test('a paywall sentence of another language (Bengali) is hidden like the English ones', () => {
+  assert.equal(T.isPaywallText(BN_SAML), true);
+  const p = el('p', {}, BN_SAML);
+  T.scan(el('main', {}, el('div', {}, p)), ctx(SETTINGS));
+  assert.equal(isHidden(p) || isHidden(p.parentNode), true);
+});
+
+test('the sentence key is stable and tidies spaces', () => {
+  assert.equal(T.sentenceKey('  Only   this '), T.sentenceKey('Only this'));
+  assert.notEqual(T.sentenceKey('Only this'), T.sentenceKey('Only that'));
+  assert.ok(Number.isSafeInteger(T.sentenceKey('x')));
+});
+
+function fakeDoc() {
+  return { createElement: (tag) => new El(tag), createTextNode: (value) => new Text(value) };
+}
+const notices = (root) => {
+  const found = [];
+  const walk = (n) => { if (n.nodeType === 1) { if (n.classes.has(T.NOTICE_CLASS)) found.push(n); n.childNodes.forEach(walk); } };
+  walk(root);
+  return found;
+};
+
+test('a page whose only content was a paywall gets one short neutral sentence', () => {
+  const first = el('p', {}, 'Please reach out to your administrator for the upgrade.');
+  const second = el('h2', {}, 'The custom role feature is only available in the paid plans.');
+  const body = el('div', { class: 'content' }, second, first);
+  const page = el('main', {}, el('h1', {}, 'Custom roles'), body);
+  const context = { ...ctx(SETTINGS), document: fakeDoc() };
+  T.scan(page, context);
+  T.scan(page, context);
+  const found = notices(page);
+  assert.equal(found.length, 1, 'one sentence, even after scanning twice');
+  assert.equal(found[0].textContent, T.NOTICE_TEXT);
+  assert.equal(found[0].parentNode, body);
+  assert.equal(isHidden(page), false);
+});
+
+test('no sentence is added while other visible text is still on the page', () => {
+  const paywallText = el('p', {}, 'Please reach out to your administrator for the upgrade.');
+  const keep = el('p', {}, 'Your roles are listed below.');
+  const body = el('div', {}, paywallText, keep);
+  const page = el('main', {}, body);
+  T.scan(page, { ...ctx(SETTINGS), document: fakeDoc() });
+  assert.equal(notices(page).length, 0);
+});
+
+test('a page with a form field is never given the sentence or hidden as a whole', () => {
+  const sentence = el('p', {}, 'Please reach out to your administrator for the upgrade.');
+  const body = el('div', {}, sentence, el('input', { type: 'text' }));
+  const page = el('main', {}, body);
+  T.scan(page, { ...ctx(SETTINGS), document: fakeDoc() });
+  assert.equal(notices(page).length, 0);
+  assert.equal(isHidden(body), false);
 });
 
 // --- links and menu entries --------------------------------------------------------------------------

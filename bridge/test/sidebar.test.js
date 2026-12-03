@@ -535,3 +535,35 @@ test('logic: stage names, quick dates, chat id from the address, profile', () =>
   });
   assert.equal(L.profileInfo({}).name, '');
 });
+
+// --- the first-response SLA badge (docs/sla.md) ------------------------------------------------------------
+
+test('SLA badge: hidden without a target, counts down with one, turns "Breached" and shows "Replied in" after a reply', async () => {
+  const created = Date.parse('2026-12-02T09:50:00Z') / 1000;
+  const conversationWith = (extra) => () => ({ ...JSON.parse(JSON.stringify(CONVERSATION)), inbox_id: 7, created_at: created, ...extra });
+  const badge = (root) => root.find((el) => el.tokens().includes('ariful-sb-sla'))[0];
+
+  // no target for the inbox: nothing shown
+  let opened = await openSidebar({ requestOverrides: { conversationShow: conversationWith({}), slaGet: () => ({ targets: {} }) } });
+  assert.equal(badge(opened.root).hidden, true);
+
+  // 15 minute target, 10 minutes gone: 5 left
+  opened = await openSidebar({ requestOverrides: { conversationShow: conversationWith({}), slaGet: () => ({ targets: { 7: 15 } }) } });
+  assert.equal(badge(opened.root).hidden, false);
+  assert.equal(badge(opened.root).textContent, 'SLA 5m left');
+  assert.ok(badge(opened.root).tokens().includes('running'));
+  assert.equal(opened.rec.ops('slaGet')[0].built.path, '/panel/api/sla?account_id=1');
+
+  // 5 minute target: breached by 5 minutes
+  opened = await openSidebar({ requestOverrides: { conversationShow: conversationWith({}), slaGet: () => ({ targets: { 7: 5 } }) } });
+  assert.equal(badge(opened.root).textContent, 'Breached 5m');
+  assert.ok(badge(opened.root).tokens().includes('breached'));
+
+  // replied after 3 minutes
+  opened = await openSidebar({ requestOverrides: { conversationShow: conversationWith({ first_reply_created_at: created + 180 }), slaGet: () => ({ targets: { 7: 15 } }) } });
+  assert.equal(badge(opened.root).textContent, 'Replied in 3m');
+
+  // the bridge says nothing useful: no badge, no error
+  opened = await openSidebar({ requestOverrides: { conversationShow: conversationWith({}), slaGet: new Error('down') } });
+  assert.equal(badge(opened.root).hidden, true);
+});
