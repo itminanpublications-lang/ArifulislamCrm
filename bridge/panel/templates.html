@@ -1,0 +1,94 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>WhatsApp templates and forms</title>
+  <link rel="stylesheet" href="settings.css">
+</head>
+<body>
+  <main id="app" class="st-app wide">
+    <header class="st-top">
+      <h1>WhatsApp templates and forms</h1>
+      <a id="back" class="st-link" href="/app/">Back to the CRM</a>
+    </header>
+
+    <p id="notice" class="st-notice" role="status">Loading…</p>
+
+    <div id="main" hidden>
+      <section id="off-card" class="st-card" hidden>
+        <h2>Not set up</h2>
+        <p id="off-text" class="st-hint"></p>
+      </section>
+
+      <section class="st-card" aria-labelledby="h-list">
+        <h2 id="h-list">Templates <span id="count"></span></h2>
+        <p class="st-hint">Only APPROVED templates can be sent. A new template is reviewed by Meta first (usually minutes to a day); this list shows its status.</p>
+        <div class="st-table-wrap">
+          <table class="st-table">
+            <thead><tr><th>Name</th><th>Language</th><th>Category</th><th>Status</th><th>Text</th></tr></thead>
+            <tbody id="rows"></tbody>
+          </table>
+        </div>
+        <p id="empty" class="st-hint" hidden>No templates yet.</p>
+        <div class="st-row"><button id="reload" type="button" class="st-btn">Refresh status</button></div>
+      </section>
+
+      <section id="send-card" class="st-card" aria-labelledby="h-send" hidden>
+        <h2 id="h-send">Send to the customer of conversation <span id="conv"></span></h2>
+        <p class="st-hint">A template can be sent at any time, also after the 24 hour window. The customer's number is taken from the conversation.</p>
+        <label class="st-field-label" for="s-template">Approved template</label>
+        <select id="s-template" class="st-input"></select>
+        <div id="s-params"></div>
+        <p id="s-preview" class="st-pre"></p>
+        <div class="st-row"><button id="s-send" type="button" class="st-btn primary">Send template</button></div>
+        <p id="s-result" class="st-result" role="status"></p>
+
+        <h3>Quick replies or a form (only inside the 24 hour window)</h3>
+        <label class="st-field-label" for="f-text">Message text</label>
+        <textarea id="f-text" class="st-input" maxlength="1024" rows="3"></textarea>
+        <label class="st-field-label" for="f-buttons">Quick-reply buttons (one per line, up to 3, 25 characters each)</label>
+        <textarea id="f-buttons" class="st-input" rows="3"></textarea>
+        <div class="st-row"><button id="f-send-buttons" type="button" class="st-btn">Send quick replies</button></div>
+        <label class="st-field-label" for="f-flow">WhatsApp Flow id (the form you built and published in Meta's Flow builder)</label>
+        <input id="f-flow" class="st-input" type="text" inputmode="numeric" maxlength="25" autocomplete="off">
+        <label class="st-field-label" for="f-cta">Button text of the form (up to 30 characters)</label>
+        <input id="f-cta" class="st-input" type="text" maxlength="30" autocomplete="off">
+        <div class="st-row"><button id="f-send-flow" type="button" class="st-btn">Send form</button></div>
+        <p id="f-result" class="st-result" role="status"></p>
+      </section>
+
+      <section id="create-card" class="st-card" aria-labelledby="h-create" hidden>
+        <h2 id="h-create">New template (administrators and Managers)</h2>
+        <p class="st-hint">Submitted to Meta for approval. Use {{1}}, {{2}} for the parts that change and give an example for each. Marketing templates can be refused; keep the text clear and useful.</p>
+        <label class="st-field-label" for="c-name">Name (lower case letters, digits, underscore)</label>
+        <input id="c-name" class="st-input" type="text" maxlength="100" autocomplete="off">
+        <label class="st-field-label" for="c-lang">Language code (en, bn, en_US ...)</label>
+        <input id="c-lang" class="st-input" type="text" maxlength="8" value="en" autocomplete="off">
+        <label class="st-field-label" for="c-cat">Category</label>
+        <select id="c-cat" class="st-input">
+          <option value="UTILITY">Utility (order updates, confirmations)</option>
+          <option value="MARKETING">Marketing (offers, promotions)</option>
+          <option value="AUTHENTICATION">Authentication (codes)</option>
+        </select>
+        <label class="st-field-label" for="c-body">Text (up to 1024 characters)</label>
+        <textarea id="c-body" class="st-input" rows="4" maxlength="1024"></textarea>
+        <label class="st-field-label" for="c-examples">Examples for {{1}}, {{2}} ... (one per line)</label>
+        <textarea id="c-examples" class="st-input" rows="2"></textarea>
+        <label class="st-field-label" for="c-footer">Footer (optional, up to 60 characters)</label>
+        <input id="c-footer" class="st-input" type="text" maxlength="60" autocomplete="off">
+        <label class="st-field-label" for="c-buttons">Quick-reply buttons (optional, one per line, up to 3)</label>
+        <textarea id="c-buttons" class="st-input" rows="2"></textarea>
+        <div class="st-row"><button id="c-create" type="button" class="st-btn primary">Submit for approval</button></div>
+        <p id="c-result" class="st-result" role="status"></p>
+      </section>
+    </div>
+
+    <p id="status" class="st-status" role="status" aria-live="polite"></p>
+  </main>
+
+  <script src="logic.js"></script>
+  <script src="staff-ui.js"></script>
+  <script src="templates.js"></script>
+</body>
+</html>

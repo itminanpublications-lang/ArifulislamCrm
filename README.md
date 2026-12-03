@@ -7,6 +7,7 @@ add-on services that turn it into a sales CRM for a WhatsApp-first shop:
 - **follow-up reminders** so no lead is forgotten
 - **lead source tracking** from Click-to-WhatsApp ads
 - a **sales ledger** with a per-agent report
+- a Lead Panel with **orders**, a **customer journey** timeline, **agent performance**, a **duplicate contact** merge and **WhatsApp templates and forms** (see [docs/orders-journey-people.md](docs/orders-journey-people.md)), plus our own **audit log** and first-response **SLA** (`docs/audit-log.md`, `docs/sla.md`)
 
 Everything is Docker Compose. Chatwoot itself is unmodified — no patched source,
 no custom image. The add-ons are separate compose projects that join Chatwoot's

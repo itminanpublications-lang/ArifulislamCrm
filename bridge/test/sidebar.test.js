@@ -255,9 +255,9 @@ test('Profile tab shows name, phone, WhatsApp, email, address, lead source and a
   assert.equal(message.rel, 'noopener noreferrer');
 });
 
-test('the mini menu has exactly Profile, Stage, Order and Follow-up', async () => {
+test('the mini menu has Profile, Stage, Order, Follow-up and Journey', async () => {
   const { root } = await openSidebar();
-  assert.deepEqual(byClass(root, 'ariful-sb-tab').map((tab) => tab._text), ['Profile', 'Stage', 'Order', 'Follow-up']);
+  assert.deepEqual(byClass(root, 'ariful-sb-tab').map((tab) => tab._text), ['Profile', 'Stage', 'Order', 'Follow-up', 'Journey']);
 });
 
 test('WhatsApp Call button appears only when the call widget exists and permission is granted', async () => {
@@ -566,4 +566,32 @@ test('SLA badge: hidden without a target, counts down with one, turns "Breached"
   // the bridge says nothing useful: no badge, no error
   opened = await openSidebar({ requestOverrides: { conversationShow: conversationWith({}), slaGet: new Error('down') } });
   assert.equal(badge(opened.root).hidden, true);
+});
+
+// --- customer journey tab ----------------------------------------------------------------------------------
+
+test('the Journey tab draws the timeline from the bridge and links to Orders and Templates', async () => {
+  const events = [
+    { at: '2026-12-02T09:00:00.000Z', kind: 'ad', title: 'Came from an ad', detail: 'ad id: ad-998877' },
+    { at: '2026-12-02T09:01:00.000Z', kind: 'stage', title: 'Stage: Converted', detail: 'Meta event Purchase: sent' }
+  ];
+  const { root, rec } = await openSidebar({ requestOverrides: { timelineGet: () => ({ events }) } });
+  assert.equal(rec.ops('timelineGet').length, 0, 'nothing is asked until the tab is opened');
+  await openTab(root, 'Journey');
+  assert.equal(rec.ops('timelineGet')[0].built.path, '/panel/api/timeline?account_id=1&conversation_id=42');
+  const text = root.text();
+  assert.match(text, /Came from an ad/);
+  assert.match(text, /Meta event Purchase: sent/);
+  const links = byClass(root, 'ariful-sb-link');
+  assert.deepEqual(links.map((l) => l.href), ['/panel/orders?account_id=1', '/panel/templates?account_id=1&conversation_id=42']);
+  assert.ok(links.every((l) => l.rel === 'noopener noreferrer'));
+});
+
+test('the Journey tab says so when the timeline cannot be loaded or is empty', async () => {
+  let opened = await openSidebar({ requestOverrides: { timelineGet: new Error('down') } });
+  await openTab(opened.root, 'Journey');
+  assert.match(opened.root.text(), /could not be loaded/);
+  opened = await openSidebar({ requestOverrides: { timelineGet: () => ({ events: [] }) } });
+  await openTab(opened.root, 'Journey');
+  assert.match(opened.root.text(), /Nothing recorded/);
 });

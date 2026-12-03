@@ -33,6 +33,9 @@ const { createSettingsRoutes } = require('./panel-settings');
 const { createBrandRoutes } = require('./panel-brand');
 const { createAuditRoutes } = require('./panel-audit');
 const { createSlaRoutes } = require('./panel-sla');
+const { createOrderRoutes } = require('./panel-orders');
+const { createPeopleRoutes } = require('./panel-people');
+const { createTemplateRoutes } = require('./panel-templates');
 
 const PATH = '/panel/api/whatsapp/call-permission';
 const PREFIX = '/panel/api/';
@@ -171,7 +174,7 @@ function readJsonBody(req, maxBytes = MAX_BODY_BYTES) {
   });
 }
 
-function createPanelApi({ config, client, chatwoot, requests, agentLimiter, log, now = () => Date.now(), calls = null, adminSettings = null, brand = null, audit = null, sla = null }) {
+function createPanelApi({ config, client, chatwoot, requests, agentLimiter, log, now = () => Date.now(), calls = null, adminSettings = null, brand = null, audit = null, sla = null, ops = null }) {
   const logger = log || (() => {});
 
   function send(res, status, body, extraHeaders = {}) {
@@ -215,6 +218,19 @@ function createPanelApi({ config, client, chatwoot, requests, agentLimiter, log,
     : null;
   const slaRoutes = sla
     ? createSlaRoutes({ chatwoot, sla, audit, send, fail, log: logger, deps: { readSession, isSameOrigin, readJsonBody, toPositiveInt } })
+    : null;
+
+  // Orders, customer journey timeline, agent performance, duplicate contacts, WhatsApp templates (null unless `ops` is given).
+  //   ops = { ledger, journey, templates: { config, client, limiter } }
+  const opsDeps = { readSession, isSameOrigin, readJsonBody, toPositiveInt, describeConversation };
+  const orderRoutes = ops
+    ? createOrderRoutes({ chatwoot, ledger: ops.ledger, journey: ops.journey, send, fail, log: logger, deps: opsDeps, now })
+    : null;
+  const peopleRoutes = ops
+    ? createPeopleRoutes({ chatwoot, ledger: ops.ledger, audit, send, fail, log: logger, deps: opsDeps, now })
+    : null;
+  const templateRoutes = ops && ops.templates
+    ? createTemplateRoutes({ chatwoot, config: ops.templates.config, client: ops.templates.client, limiter: ops.templates.limiter, audit, send, fail, log: logger, deps: opsDeps })
     : null;
 
   // Decides whether a request may be sent now, from Meta's answer (if we have
@@ -287,6 +303,9 @@ function createPanelApi({ config, client, chatwoot, requests, agentLimiter, log,
     if (brandRoutes && brandRoutes.handles(url.pathname)) return brandRoutes.handle(req, res, url);
     if (auditRoutes && auditRoutes.handles(url.pathname)) return auditRoutes.handle(req, res, url);
     if (slaRoutes && slaRoutes.handles(url.pathname)) return slaRoutes.handle(req, res, url);
+    if (orderRoutes && orderRoutes.handles(url.pathname)) return orderRoutes.handle(req, res, url);
+    if (peopleRoutes && peopleRoutes.handles(url.pathname)) return peopleRoutes.handle(req, res, url);
+    if (templateRoutes && templateRoutes.handles(url.pathname)) return templateRoutes.handle(req, res, url);
     if (url.pathname !== PATH) return fail(res, 404, 'not_found');
 
     if (req.method !== 'GET' && req.method !== 'POST') {

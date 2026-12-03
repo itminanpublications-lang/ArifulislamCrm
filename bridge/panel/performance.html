@@ -1,0 +1,53 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Agent performance</title>
+  <link rel="stylesheet" href="settings.css">
+</head>
+<body>
+  <main id="app" class="st-app wide">
+    <header class="st-top">
+      <h1>Agent performance</h1>
+      <a id="back" class="st-link" href="/app/">Back to the CRM</a>
+    </header>
+
+    <p id="notice" class="st-notice" role="status">Loading…</p>
+
+    <div id="main" hidden>
+      <section class="st-card" aria-labelledby="h-range">
+        <h2 id="h-range">Date range</h2>
+        <p class="st-hint">Only administrators and Managers can open this page. Empty dates mean the last 30 days (Dhaka time).</p>
+        <label class="st-field-label" for="f-from">From</label>
+        <input id="f-from" class="st-input" type="date">
+        <label class="st-field-label" for="f-to">To</label>
+        <input id="f-to" class="st-input" type="date">
+        <div class="st-row">
+          <button id="apply" type="button" class="st-btn primary">Apply</button>
+          <button id="csv" type="button" class="st-btn">Download CSV</button>
+        </div>
+      </section>
+
+      <section class="st-card" aria-labelledby="h-rows">
+        <h2 id="h-rows">Per agent <span id="range"></span></h2>
+        <p id="totals" class="st-hint"></p>
+        <div class="st-table-wrap">
+          <table class="st-table">
+            <thead><tr><th>Agent</th><th>Conversations</th><th>Resolved</th><th>Avg first response</th><th>Orders confirmed</th><th>Order value</th></tr></thead>
+            <tbody id="rows"></tbody>
+          </table>
+        </div>
+        <p id="empty" class="st-hint" hidden>No agents found.</p>
+        <p class="st-hint">Conversations, resolved and first response time are Chatwoot's own report numbers. Orders and value are from the sales ledger (confirmed orders by their order date).</p>
+      </section>
+    </div>
+
+    <p id="status" class="st-status" role="status" aria-live="polite"></p>
+  </main>
+
+  <script src="logic.js"></script>
+  <script src="staff-ui.js"></script>
+  <script src="performance.js"></script>
+</body>
+</html>

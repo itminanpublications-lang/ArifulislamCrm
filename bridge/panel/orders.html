@@ -1,0 +1,67 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Orders</title>
+  <link rel="stylesheet" href="settings.css">
+</head>
+<body>
+  <main id="app" class="st-app wide">
+    <header class="st-top">
+      <h1>Orders</h1>
+      <a id="back" class="st-link" href="/app/">Back to the CRM</a>
+    </header>
+
+    <p id="notice" class="st-notice" role="status">Loading…</p>
+
+    <div id="main" hidden>
+      <section class="st-card" aria-labelledby="h-filter">
+        <h2 id="h-filter">Filter</h2>
+        <p id="scope" class="st-hint"></p>
+        <label class="st-field-label" for="f-from">From (order date)</label>
+        <input id="f-from" class="st-input" type="date">
+        <label class="st-field-label" for="f-to">To</label>
+        <input id="f-to" class="st-input" type="date">
+        <label class="st-field-label" for="f-agent">Agent (name)</label>
+        <input id="f-agent" class="st-input" type="text" autocomplete="off" maxlength="100">
+        <label class="st-field-label" for="f-status">Status</label>
+        <select id="f-status" class="st-input">
+          <option value="">All</option>
+          <option value="confirmed">Order Confirmed</option>
+          <option value="cancelled">Cancelled / Lost</option>
+        </select>
+        <label class="st-field-label" for="f-purchase">Purchase sent to Meta</label>
+        <select id="f-purchase" class="st-input">
+          <option value="">All</option>
+          <option value="yes">Yes</option>
+          <option value="no">No</option>
+        </select>
+        <div class="st-row">
+          <button id="apply" type="button" class="st-btn primary">Apply</button>
+          <button id="csv" type="button" class="st-btn">Download CSV</button>
+        </div>
+      </section>
+
+      <section class="st-card" aria-labelledby="h-orders">
+        <h2 id="h-orders">Orders <span id="count"></span></h2>
+        <p id="totals" class="st-hint"></p>
+        <div class="st-table-wrap">
+          <table class="st-table">
+            <thead><tr><th>Date</th><th>Conversation</th><th>Agent</th><th>Status</th><th>Value</th><th>Source</th><th>Purchase sent to Meta</th><th>Last Meta result</th></tr></thead>
+            <tbody id="rows"></tbody>
+          </table>
+        </div>
+        <p id="empty" class="st-hint" hidden>No orders match.</p>
+        <p class="st-hint">Orders come from the lead stage: an order exists when a lead is set to Order Confirmed with an order value. There is no way to create one here.</p>
+      </section>
+    </div>
+
+    <p id="status" class="st-status" role="status" aria-live="polite"></p>
+  </main>
+
+  <script src="logic.js"></script>
+  <script src="staff-ui.js"></script>
+  <script src="orders.js"></script>
+</body>
+</html>

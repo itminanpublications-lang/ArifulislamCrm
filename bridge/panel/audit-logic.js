@@ -10,7 +10,7 @@
 })(typeof self !== 'undefined' ? self : this, function () {
   const KINDS = [
     'level_changed', 'role_changed', 'stage_changed', 'labels_changed', 'super_admin_login', 'account_login',
-    'settings_changed', 'logo_changed', 'favicon_changed', 'brand_reset', 'sla_changed'
+    'settings_changed', 'logo_changed', 'favicon_changed', 'brand_reset', 'sla_changed', 'contact_merged', 'template_created', 'template_sent'
   ];
   const KIND_NAMES = {
     level_changed: 'Level changed',
@@ -23,7 +23,10 @@
     logo_changed: 'Logo uploaded',
     favicon_changed: 'Favicon uploaded',
     brand_reset: 'Logo/favicon reset',
-    sla_changed: 'SLA target changed'
+    sla_changed: 'SLA target changed',
+    contact_merged: 'Contacts merged',
+    template_created: 'WhatsApp template submitted',
+    template_sent: 'WhatsApp template sent'
   };
   const CSV_HEADERS = ['time (UTC)', 'kind', 'by', 'what', 'source'];
   const MAX_LIMIT = 2000;

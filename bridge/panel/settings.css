@@ -81,3 +81,8 @@ h3 { margin: 14px 0 6px; font-size: 14px; }
 .st-preview.dark { background: #1f2933; }
 .st-preview img { display: block; max-width: 100%; max-height: 80px; }
 .st-preview.small img { width: 64px; height: 64px; }
+
+/* --- wide pages (orders, performance, duplicates, templates) --- */
+
+.st-app.wide { max-width: 1100px; }
+textarea.st-input { min-height: 70px; resize: vertical; }

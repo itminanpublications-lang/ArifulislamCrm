@@ -379,3 +379,13 @@ textarea.ariful-sb-input {
 .ariful-sb-sla.met { background: #e6f6ec; color: #1a6b35; }
 .ariful-sb-sla.missed { background: #fff1e0; color: #8a4b00; }
 .ariful-sb-sla.breached { background: #fde8e8; color: #a12020; }
+
+/* --- customer journey tab --- */
+
+.ariful-sb-timeline { margin: 8px 0; padding: 0; list-style: none; border-left: 2px solid #d9dfe7; }
+.ariful-sb-event { display: flex; flex-direction: column; gap: 1px; margin: 0 0 8px; padding: 0 0 0 10px; font-size: 13px; }
+.ariful-sb-event-time { color: #5b6b7b; font-size: 12px; }
+.ariful-sb-event-detail { color: #5b6b7b; overflow-wrap: anywhere; }
+.ariful-sb-event.stage .ariful-sb-event-title { color: #2457c5; }
+.ariful-sb-event.order .ariful-sb-event-title { color: #1a7f43; }
+.ariful-sb-link { display: block; margin: 6px 0; color: #2457c5; }

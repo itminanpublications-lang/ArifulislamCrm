@@ -24,7 +24,12 @@
     settings: 'Settings',
     loading: 'Loading…',
     loadFailed: 'Could not load this chat. Tap Refresh.',
-    tabs: { profile: 'Profile', stage: 'Stage', order: 'Order', followup: 'Follow-up' },
+    tabs: { profile: 'Profile', stage: 'Stage', order: 'Order', followup: 'Follow-up', journey: 'Journey' },
+    journeyTitle: 'Customer journey',
+    journeyEmpty: 'Nothing recorded for this customer yet.',
+    journeyFailed: 'The journey could not be loaded. Tap Refresh.',
+    linkOrders: 'Orders',
+    linkTemplates: 'Send a WhatsApp template',
 
     profile: {
       name: 'Name',
@@ -159,6 +164,7 @@
       newLabelName: '',
       callPerm: null,
       sla: null,
+      journey: null,
       pendingStage: null,
       busy: false,
       loadToken: 0
@@ -223,7 +229,7 @@
     const tabBar = el('div', 'ariful-sb-tabs');
     tabBar.setAttribute('role', 'tablist');
     const tabButtons = {};
-    for (const key of ['profile', 'stage', 'order', 'followup']) {
+    for (const key of ['profile', 'stage', 'order', 'followup', 'journey']) {
       const tab = button('ariful-sb-tab', TEXT.tabs[key], () => selectTab(key));
       tab.setAttribute('role', 'tab');
       tabButtons[key] = tab;
@@ -323,6 +329,7 @@
       if (state.tab === 'profile') drawProfile();
       else if (state.tab === 'stage') drawStage();
       else if (state.tab === 'order') drawOrder();
+      else if (state.tab === 'journey') drawJourney();
       else drawFollowUp();
     }
 
@@ -605,6 +612,49 @@
       body.appendChild(card);
     }
 
+    // --- customer journey (GET /panel/api/timeline): ad, first message, stages, labels, calls, notes, order ---
+
+    function drawJourney() {
+      const ctx = state.ctx;
+      const card = el('div', 'ariful-sb-card');
+      card.appendChild(el('h4', 'ariful-sb-h', TEXT.journeyTitle));
+      const current = state.journey && state.journey.conversationId === ctx.conversationId ? state.journey : null;
+      if (!current) {
+        card.appendChild(el('p', 'ariful-sb-note', TEXT.loading));
+        request('timelineGet', { accountId: ctx.accountId, conversationId: ctx.conversationId }).then((answer) => {
+          if (!stillCurrent(ctx)) return;
+          state.journey = { conversationId: ctx.conversationId, events: Array.isArray(answer && answer.events) ? answer.events : [] };
+          if (state.tab === 'journey') draw();
+        }).catch(() => {
+          if (!stillCurrent(ctx)) return;
+          state.journey = { conversationId: ctx.conversationId, events: null };
+          if (state.tab === 'journey') draw();
+        });
+      } else if (current.events === null) {
+        card.appendChild(el('p', 'ariful-sb-note', TEXT.journeyFailed));
+      } else if (current.events.length === 0) {
+        card.appendChild(el('p', 'ariful-sb-note', TEXT.journeyEmpty));
+      } else {
+        const list = el('ol', 'ariful-sb-timeline');
+        for (const event of current.events) {
+          const item = el('li', `ariful-sb-event ${event.kind}`);
+          item.appendChild(el('span', 'ariful-sb-event-time', String(event.at || '').replace('T', ' ').replace(/:dd(.d+)?Z$/, ' UTC')));
+          item.appendChild(el('strong', 'ariful-sb-event-title', event.title || ''));
+          if (event.detail) item.appendChild(el('span', 'ariful-sb-event-detail', event.detail));
+          list.appendChild(item);
+        }
+        card.appendChild(list);
+      }
+      for (const [label, path] of [[TEXT.linkOrders, `/panel/orders?account_id=${ctx.accountId}`], [TEXT.linkTemplates, `/panel/templates?account_id=${ctx.accountId}&conversation_id=${ctx.conversationId}`]]) {
+        const link = el('a', 'ariful-sb-link', label);
+        link.href = path;
+        link.target = '_blank';
+        link.rel = 'noopener noreferrer';
+        card.appendChild(link);
+      }
+      body.appendChild(card);
+    }
+
     function onOrderSave(valueInput) {
       const ctx = state.ctx;
       if (!ctx || !ctx.contactId) return;
@@ -715,6 +765,7 @@
       state.accountLabels = null;
       state.callPerm = null;
       state.sla = null;
+      state.journey = null;
       updateSla();
       settingsLink.hidden = true;
       setStatus('', '');

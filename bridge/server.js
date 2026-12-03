@@ -96,6 +96,12 @@ if (callsConfig.calling) {
   }
 }
 
+// WhatsApp templates and forms: need WHATSAPP_ACCESS_TOKEN and WHATSAPP_BUSINESS_ACCOUNT_ID (and the phone number id
+// to send); independent of WHATSAPP_CALLS_ENABLED. Without them the page says what is missing and nothing talks to Meta.
+const templatesLib = require('./templates');
+const templatesConfig = templatesLib.configFromEnv();
+const templatesClient = templatesConfig.enabled ? templatesLib.createTemplateClient({ config: templatesConfig }) : null;
+
 const callsApi = panelApi.createPanelApi({
   config: callsConfig,
   client: callsClient,
@@ -111,6 +117,16 @@ const callsApi = panelApi.createPanelApi({
   brand: brandStore,
   audit: auditStore,
   sla: slaStore,
+  // orders, journey timeline, performance, duplicate contacts, WhatsApp templates (docs/orders-journey-people.md)
+  ops: {
+    ledger,
+    journey: require('./journey').getShared(),
+    templates: {
+      config: templatesConfig,
+      client: templatesClient,
+      limiter: callRequests.createWindowLimiter({ max: 60, windowMs: callRequests.HOUR_MS })
+    }
+  },
   log
 });
 

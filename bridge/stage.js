@@ -52,6 +52,7 @@ const capi = require('./capi');
 const store = require('./store');
 const cw = require('./chatwoot');
 const settings = require('./settings');
+const journey = require('./journey');
 
 const ENABLED = /^true$/i.test(process.env.STAGE_CAPI_ENABLED || 'true');
 // DRY_RUN can be changed from the Settings page while running (settings.js).
@@ -262,7 +263,7 @@ function buildBody(event) {
 
 // --- handler --------------------------------------------------------------
 
-async function handleStageChange(payload, deliveryId, log) {
+async function handleStageChangeInner(payload, deliveryId, log) {
   if (!ENABLED) return 'disabled';
 
   const newStage = extractStageChange(payload);
@@ -466,6 +467,21 @@ async function handleStageChange(payload, deliveryId, log) {
   stats.errors += 1;
   stats.last_error = result.error || `HTTP ${result.status}`;
   return 'failed';
+}
+
+// The handler above, plus a note of what happened in the journey store (order page, customer timeline). The note
+// never changes the result and never throws.
+async function handleStageChange(payload, deliveryId, log) {
+  const outcome = await handleStageChangeInner(payload, deliveryId, log);
+  try {
+    const stageName = extractStageChange(payload);
+    if (stageName && outcome !== 'disabled' && outcome !== 'no_stage_change' && outcome !== 'already_sent' && outcome !== 'in_progress') {
+      journey.getShared().recordStage(payload.id, { stage: stageName, eventName: STAGE_MAP[stageName.toLowerCase()] || '', outcome });
+    }
+  } catch {
+    // the journey note is optional
+  }
+  return outcome;
 }
 
 module.exports = {

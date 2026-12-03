@@ -75,6 +75,17 @@ Chatwoot, so the panel is on the same origin as the CRM. That is what will let i
 the logged-in agent's own Chatwoot session, and it is also why the page must never
 load outside code. It holds the Lead Panel (stage, order value, labels, follow-up, contact links); see the WhatsApp call-permission section below for its one bridge route, `/panel/api/whatsapp/call-permission`.
 
+More pages of the panel (details and the list of what is not verified: [docs/orders-journey-people.md](../docs/orders-journey-people.md)):
+
+| Page | What it is | Who |
+| --- | --- | --- |
+| `/panel/orders` | orders from the sales ledger: filter by date, agent, status, Purchase sent to Meta yes/no with the last result, CSV; no "create order" | staff: all, agent: own |
+| Journey tab (Lead Panel) | one timeline per customer: ad and click id, first message, stage changes, labels, calls, notes, order | any agent who may open the chat |
+| `/panel/performance` | per agent and date range: conversations, resolved, first response time, orders and value, CSV | administrator, Manager |
+| `/panel/duplicates` | contacts sharing a phone or email: preview and merge with Chatwoot's own merge, audited | administrator, Manager |
+| `/panel/templates` | WhatsApp templates (list, create and submit to Meta, send an approved one), quick replies and Flow ("form") messages | agents send, staff create |
+| `/panel/audit`, `/panel/sla`, `/panel/settings` | audit log, first-response SLA list, Meta settings and logo | administrator (SLA list: everyone) |
+
 ## Security
 
 - Every request must carry a valid `X-Chatwoot-Signature`

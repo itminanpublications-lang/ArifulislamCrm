@@ -368,6 +368,10 @@
 
       // --- SLA: targets in minutes per inbox (read by every agent, written by administrators), and the lists the
       // timers and the breached page are worked out from.
+      // The customer journey timeline of one conversation (bridge/panel-orders.js).
+      case 'timelineGet':
+        return { method: 'GET', path: `/panel/api/timeline?account_id=${accountId}&conversation_id=${idOf('conversation id', a.conversationId)}` };
+
       case 'slaGet':
         return { method: 'GET', path: `${SLA_PATH}?account_id=${accountId}` };
 

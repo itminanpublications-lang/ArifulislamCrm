@@ -325,7 +325,78 @@ async function getProfileAsAgent(session, fetchImpl = fetch) {
   }
 }
 
+// --- reads for the order / performance / duplicate pages ------------------------------------------------
+
+// The messages of one conversation, asked with THE AGENT'S OWN session (Chatwoot decides whether they may see it).
+// Same answer shape as above: { status, body }, never throws.
+// Chatwoot answers the newest 20; pass `before` (a message id) for the 20 older than it.
+async function getMessagesAsAgent(session, conversationId, { before = null, fetchImpl = fetch } = {}) {
+  const headers = {
+    'access-token': session.accessToken,
+    client: session.client,
+    uid: session.uid,
+    'token-type': session.tokenType || 'Bearer',
+    accept: 'application/json'
+  };
+  if (session.expiry) headers.expiry = session.expiry;
+  const controller = new AbortController();
+  const timer = setTimeout(() => controller.abort(), TIMEOUT_MS);
+  try {
+    const res = await fetchImpl(`${BASE}${acc()}/conversations/${conversationId}/messages${before ? `?before=${Number(before)}` : ''}`, { method: 'GET', headers, signal: controller.signal });
+    const text = await res.text();
+    let body = null;
+    try {
+      body = text ? JSON.parse(text) : null;
+    } catch {
+      body = null;
+    }
+    return { status: res.status, body };
+  } catch {
+    return { status: 0, body: null };
+  } finally {
+    clearTimeout(timer);
+  }
+}
+
+// The agents of the account (id, name, email, role). The Automation user's token (read only).
+async function listAgents() {
+  const out = await request('GET', `${acc()}/agents`, { token: ADMIN_TOKEN });
+  return Array.isArray(out) ? out : [];
+}
+
+// Chatwoot's own per-agent summary report: conversations, resolved, average first response time (seconds).
+// `since` / `until` are unix seconds. v2 API, the Automation user's token (read only).
+async function getAgentSummaryReport(since, until) {
+  const out = await request('GET', `/api/v2/accounts/${ACCOUNT_ID}/summary_reports/agent?since=${since}&until=${until}&business_hours=false`, { token: ADMIN_TOKEN });
+  return Array.isArray(out) ? out : [];
+}
+
+// One page (15 contacts) of the contact list, newest activity first. The Automation user's token (read only).
+async function listContactsPage(page) {
+  return request('GET', `${acc()}/contacts?page=${page}&sort=-last_activity_at`, { token: ADMIN_TOKEN });
+}
+
+async function listContactConversations(contactId) {
+  const out = await request('GET', `${acc()}/contacts/${contactId}/conversations`, { token: ADMIN_TOKEN });
+  return (out && out.payload) || [];
+}
+
+// Chatwoot's own contact merge (ActionsController#contact_merge, Contact::ContactMergeAction): everything of the
+// mergee moves to the base contact and the mergee is deleted. WRITE: the Automation user's token.
+async function mergeContacts(baseContactId, mergeeContactId) {
+  return request('POST', `${acc()}/actions/contact_merge`, {
+    token: ADMIN_TOKEN,
+    body: { base_contact_id: baseContactId, mergee_contact_id: mergeeContactId }
+  });
+}
+
 module.exports = {
+  getMessagesAsAgent,
+  listAgents,
+  getAgentSummaryReport,
+  listContactsPage,
+  listContactConversations,
+  mergeContacts,
   BASE,
   ACCOUNT_ID,
   ADMIN_TOKEN,

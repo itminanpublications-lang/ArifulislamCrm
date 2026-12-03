@@ -16,6 +16,8 @@ this is our own code. Only administrators see it.
 | Settings changed | the Meta settings (dry run, test mode, test event code) saved on `/panel/settings` | bridge |
 | Logo / favicon uploaded, reset | the logo upload on `/panel/settings` | bridge |
 | SLA target changed | a first-response target set or removed (`docs/sla.md`) | bridge |
+| Contacts merged | two duplicate contacts merged on `/panel/duplicates` (`docs/orders-journey-people.md`) | bridge |
+| WhatsApp template submitted / sent | a template submitted to Meta, or a template / quick-reply / form message sent from a conversation | bridge |
 
 Every row has the time (UTC), the person (email), what changed, and for Rails rows the IP address.
 

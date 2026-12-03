@@ -77,6 +77,8 @@ function resolveFile(rawPath) {
   // The audit log and the SLA breached list: static pages whose data APIs answer by role (panel-audit.js, panel-sla.js).
   if (rest === 'audit') rest = 'audit.html';
   if (rest === 'sla') rest = 'sla.html';
+  // Orders, agent performance, duplicate contacts, WhatsApp templates: static pages, data APIs answer by role.
+  for (const page of ['orders', 'performance', 'duplicates', 'templates']) if (rest === page) rest = `${page}.html`;
 
   let decoded;
   try {

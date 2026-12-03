@@ -16,7 +16,7 @@ const logic = require('./panel/audit-logic');
 const MAX_ROWS = 5000;
 const SLACK = 500;
 const MAX_TEXT = 300;
-const BRIDGE_KINDS = ['settings_changed', 'logo_changed', 'favicon_changed', 'brand_reset', 'sla_changed'];
+const BRIDGE_KINDS = ['settings_changed', 'logo_changed', 'favicon_changed', 'brand_reset', 'sla_changed', 'contact_merged', 'template_created', 'template_sent'];
 
 function clean(value) {
   return String(value === undefined || value === null ? '' : value).replace(/[\u0000-\u001f\u007f]/g, ' ').trim().slice(0, MAX_TEXT);

@@ -1,0 +1,46 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Duplicate contacts</title>
+  <link rel="stylesheet" href="settings.css">
+</head>
+<body>
+  <main id="app" class="st-app wide">
+    <header class="st-top">
+      <h1>Duplicate contacts</h1>
+      <a id="back" class="st-link" href="/app/">Back to the CRM</a>
+    </header>
+
+    <p id="notice" class="st-notice" role="status">Loading…</p>
+
+    <div id="main" hidden>
+      <section class="st-card" aria-labelledby="h-list">
+        <h2 id="h-list">Contacts that share a phone number or an email <span id="count"></span></h2>
+        <p class="st-hint">Only administrators and Managers can open this page. Pick two contacts of a group, look at the preview, then merge. Chatwoot moves the conversations of the second contact to the first and deletes the second. This cannot be undone.</p>
+        <p id="scan" class="st-hint"></p>
+        <div id="groups"></div>
+        <p id="empty" class="st-hint" hidden>No duplicates found.</p>
+        <div class="st-row"><button id="reload" type="button" class="st-btn">Search again</button></div>
+      </section>
+
+      <section id="preview-card" class="st-card" aria-labelledby="h-preview" hidden>
+        <h2 id="h-preview">Preview</h2>
+        <ul id="preview-notes" class="st-steps"></ul>
+        <p id="preview-warn" class="st-result error"></p>
+        <div class="st-row">
+          <button id="merge" type="button" class="st-btn primary">Merge now</button>
+          <button id="cancel" type="button" class="st-btn">Cancel</button>
+        </div>
+      </section>
+    </div>
+
+    <p id="status" class="st-status" role="status" aria-live="polite"></p>
+  </main>
+
+  <script src="logic.js"></script>
+  <script src="staff-ui.js"></script>
+  <script src="duplicates.js"></script>
+</body>
+</html>
