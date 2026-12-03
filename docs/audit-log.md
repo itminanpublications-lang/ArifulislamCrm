@@ -58,4 +58,6 @@ Agents and Managers get "not found" on the page and 403 from the API.
 - Not verified on the live system. Checked: `bridge/test/audit-sla.test.js` (store, filters, CSV, routes) and
   `chatwoot-image/test/ariful_audit_check.rb` (run by CI in the built image: hooks, API roles, filters, Super Admin
   page and CSV). The real Super Admin sign-in check prints a note and passes if the sign-in form cannot be used
-  in CI; then the Warden hook is not proven there.
+  in CI; then the Warden hook is not proven there. In CI the hook fires and logs "audit row N written" on a form
+  post, but the check's row count did not rise (before 3, after 3), so the Super Admin sign-in row is NOT verified
+  end to end; only the direct `record_super_admin_login` call is verified. Test one real sign-in after deploy.
