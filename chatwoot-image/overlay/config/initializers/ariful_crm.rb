@@ -30,7 +30,8 @@ Warden::Manager.after_authentication do |super_admin, auth, opts|
   Rails.logger.info("[ariful_crm] sign-in hook: #{super_admin.class} scope=#{opts[:scope]}")
   next unless opts[:scope].to_s == 'super_admin' || super_admin.is_a?(SuperAdmin)
 
-  ArifulCrm::AuditLog.record_super_admin_login(super_admin, auth.request.ip)
+  row = ArifulCrm::AuditLog.record_super_admin_login(super_admin, auth.request.ip)
+  Rails.logger.info("[ariful_crm] sign-in hook: audit row #{row&.id.inspect} written")
 rescue StandardError => e
   Rails.logger.error("[ariful_crm] super admin login audit failed: #{e.class}: #{e.message}")
 end

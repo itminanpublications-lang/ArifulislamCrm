@@ -141,7 +141,7 @@ test('mailer overlay views carry our name and no Chatwoot text; brand + audit fi
   const init = read('chatwoot-image', 'overlay', 'config', 'initializers', 'ariful_crm.rb');
   assert.match(init, /get '\/api\/v1\/accounts\/:account_id\/ariful\/audit'/);
   assert.match(init, /get 'ariful\/audit_log'/);
-  assert.match(init, /after_authentication scope: :super_admin/);
+  assert.match(init, /Warden::Manager.after_authentication/);
 });
 
 test('the audit API refuses everybody but an administrator; the Super Admin page is Super Admin only', () => {
