@@ -28,39 +28,48 @@ module ArifulCrm
     end
 
     # Walks the loaded translations of every language and rebrands their texts. Returns how many it changed.
+    # The loaded trees can be frozen, so nothing is changed in place: a branch with a changed text is rebuilt and
+    # put back under its language.
     def rebrand_translations!(backend = I18n.backend)
       backend.send(:init_translations) if backend.respond_to?(:init_translations, true) && !backend.initialized?
       changed = 0
-      walk = lambda do |node|
-        case node
-        when Hash
-          node.each do |key, value|
-            if value.is_a?(String)
-              fresh = rebrand(value)
-              next if fresh.equal?(value) || fresh == value
+      translations = backend.send(:translations)
+      translations.keys.each do |locale|
+        tree, count = rebrand_tree(translations[locale])
+        next if count.zero?
 
-              node[key] = fresh
-              changed += 1
-            else
-              walk.call(value)
-            end
-          end
-        when Array
-          node.each_with_index do |value, index|
-            if value.is_a?(String)
-              fresh = rebrand(value)
-              next if fresh == value
-
-              node[index] = fresh
-              changed += 1
-            else
-              walk.call(value)
-            end
-          end
-        end
+        translations[locale] = tree
+        changed += count
       end
-      backend.send(:translations).each_value { |tree| walk.call(tree) }
       changed
+    end
+
+    # [new_node, number_of_changed_texts]; the same node comes back when nothing changed in it.
+    def rebrand_tree(node)
+      case node
+      when String
+        fresh = rebrand(node)
+        fresh == node ? [node, 0] : [fresh, 1]
+      when Hash
+        count = 0
+        copy = {}
+        node.each do |key, value|
+          fresh, n = rebrand_tree(value)
+          copy[key] = fresh
+          count += n
+        end
+        count.zero? ? [node, 0] : [copy, count]
+      when Array
+        count = 0
+        copy = node.map do |value|
+          fresh, n = rebrand_tree(value)
+          count += n
+          fresh
+        end
+        count.zero? ? [node, 0] : [copy, count]
+      else
+        [node, 0]
+      end
     end
   end
 end

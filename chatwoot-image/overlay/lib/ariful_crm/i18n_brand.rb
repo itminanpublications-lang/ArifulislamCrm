@@ -7,7 +7,12 @@ module ArifulCrm
 
     def init_translations
       super
-      ArifulCrm::Branding.rebrand_translations!(self)
+      begin
+        ArifulCrm::Branding.rebrand_translations!(self)
+      rescue StandardError => e
+        # never let a text change stop the application from starting
+        Rails.logger&.warn("[ariful_crm] translation rebrand skipped: #{e.class}: #{e.message}")
+      end
     end
   end
 end
