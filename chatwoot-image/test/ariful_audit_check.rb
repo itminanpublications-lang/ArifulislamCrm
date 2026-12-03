@@ -95,6 +95,7 @@ check('LevelsApi.apply writes ONE level_changed row (and no role_changed row) wh
   before = Audited::Audit.where('action LIKE ?', 'ariful.%').count
   result = ArifulCrm::LevelsApi.apply(account: account, actor: boss_au, level: 'administrator', user_id: helper.id, ip: '203.0.113.7')
   rows = Audited::Audit.where('action LIKE ?', 'ariful.%').order(:id).last(Audited::Audit.where('action LIKE ?', 'ariful.%').count - before)
+  puts "  status=#{result[:status]} actions=#{rows.map(&:action).inspect} changes=#{rows.first&.audited_changes.inspect} ip=#{rows.first&.remote_address.inspect}"
   result[:status] == 200 && rows.map(&:action) == ['ariful.level_changed'] && rows.first.remote_address == '203.0.113.7' &&
     rows.first.audited_changes['from'] == 'agent' && rows.first.audited_changes['to'] == 'administrator'
 end
@@ -179,6 +180,7 @@ check('filters: kind, user (email part) and dates') do
   _, nobody = call(boss, user: 'nobody-at-all-xyz')
   _, future = call(boss, from: (Date.today + 2).to_s)
   _, today = call(boss, from: Date.today.to_s, to: Date.today.to_s)
+  puts "  by_kind=#{by_kind['events'].map { |e| e['kind'] }.uniq.inspect} by_user=#{by_user['events'].size} nobody=#{nobody['events'].size} future=#{future['events'].size} today=#{today['events'].size}"
   by_kind['events'].map { |e| e['kind'] }.uniq == ['stage_changed'] && by_user['events'].any? && nobody['events'].empty? &&
     future['events'].empty? && today['events'].any?
 end
@@ -214,7 +216,9 @@ check('a real Super Admin sign-in (form post) writes a row through the Warden ho
   session.post '/super_admin/sign_in', params: { super_admin: { email: super_admin.email, password: super_password } }
   signed_in = session.response.status.between?(300, 399) && !session.response.location.to_s.include?('sign_in')
   if signed_in
-    AuditLog.query(kind: 'super_admin_login', limit: 1000).size == before + 1
+    after = AuditLog.query(kind: 'super_admin_login', limit: 1000).size
+    puts "  super admin login rows: before #{before}, after #{after}"
+    after == before + 1
   else
     puts "  (sign-in form not usable in this check: HTTP #{session.response.status}; the hook is not proven)"
     true
@@ -266,7 +270,7 @@ check('mail subjects and bodies carry our name, not Chatwoot') do
   ENV['SMTP_ADDRESS'] = 'smtp.example.test' if ENV['SMTP_ADDRESS'].to_s.empty?
   Current.account = account
   account.update!(custom_attributes: (account.custom_attributes || {}).merge('marked_for_deletion_at' => 7.days.from_now.iso8601))
-  mail = AdministratorNotifications::AccountNotificationMailer.account_deletion_user_initiated(account, 'user_requested').message
+  mail = AdministratorNotifications::AccountNotificationMailer.with(account: account).account_deletion_user_initiated(account, 'user_requested').message
   text = [mail.subject, mail.body.to_s, mail.parts.map { |p| p.body.to_s }.join(' ')].join(' ')
   puts "  subject: #{mail.subject}"
   mail.subject == 'Your Ariful Islam CRM account deletion has been scheduled' && text.include?('Ariful Islam CRM') && !text.match?(ArifulCrm::Branding::WORD)
@@ -276,7 +280,7 @@ end
 
 check('the inactivity mail is rebranded too') do
   Current.account = account
-  mail = AdministratorNotifications::AccountNotificationMailer.account_deletion_for_inactivity(account, 'inactive').message
+  mail = AdministratorNotifications::AccountNotificationMailer.with(account: account).account_deletion_for_inactivity(account, 'inactive').message
   text = [mail.subject, mail.body.to_s, mail.parts.map { |p| p.body.to_s }.join(' ')].join(' ')
   mail.subject == 'Your Ariful Islam CRM account is scheduled for deletion due to inactivity' && !text.match?(ArifulCrm::Branding::WORD) && !text.include?('hello@chatwoot.com')
 ensure

@@ -27,7 +27,7 @@ end
 
 # A Super Admin signing in to the console is written to the audit log. Never breaks the sign-in.
 Warden::Manager.after_authentication scope: :super_admin do |super_admin, auth, _opts|
-  ArifulCrm::AuditLog.record_super_admin_login(super_admin, auth.request.remote_ip)
+  ArifulCrm::AuditLog.record_super_admin_login(super_admin, auth.request.ip)
 rescue StandardError => e
   Rails.logger.error("[ariful_crm] super admin login audit failed: #{e.class}: #{e.message}")
 end

@@ -39,9 +39,10 @@ module ArifulCrm
       return failure(409, 'last_administrator') if target.administrator? && level != Roles::ADMINISTRATOR && last_administrator?(account, target)
 
       before = Roles.level_of(target)
-      ActiveRecord::Base.transaction do
-        # one "level_changed" row below instead of a second "role_changed" row from the AccountUser hook
-        AuditLog.suppress { change_level!(account, target, level) }
+      # One "level_changed" row below instead of a second "role_changed" row from the AccountUser hook. The hook runs
+      # when the transaction commits, so the suppression has to wrap the whole transaction.
+      AuditLog.suppress do
+        ActiveRecord::Base.transaction { change_level!(account, target, level) }
       end
       AuditLog.record_level(account: account, actor: actor.user, target_user: target.user, from: before, to: level, ip: ip)
 

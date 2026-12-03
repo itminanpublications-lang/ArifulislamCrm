@@ -45,7 +45,7 @@ Image 4.20.2-ce.5 (mails, all languages, audit log):
   `app/views/devise/mailer/confirmation_instructions.html.erb`: copies of Chatwoot's mail templates with the name removed.
 - `lib/ariful_crm/mailer_brand.rb`: rebrands mail subjects; `lib/ariful_crm/extensions.rb` also sets the default sender.
 - `config/initializers/ariful_i18n_brand.rb` + `Branding.rebrand_translations!`: scrubs "Chatwoot" in every language at boot.
-- `lib/ariful_crm/audit_log.rb`, `conversation_audit.rb`, `app/controllers/api/v1/accounts/ariful_audit_controller.rb`,
+- `lib/ariful_crm/audit_log.rb`, `conversation_audit.rb`, `i18n_brand.rb`, `app/controllers/api/v1/accounts/ariful_audit_controller.rb`,
   `app/controllers/super_admin/ariful_audit_logs_controller.rb` + view, two routes, a Warden hook for Super Admin
   sign-ins, hooks on Conversation / AccountUser: our own audit log (`docs/audit-log.md`). Uses the existing audits
   table, no migration.

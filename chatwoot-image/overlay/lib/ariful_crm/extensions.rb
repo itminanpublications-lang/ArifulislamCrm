@@ -14,6 +14,7 @@ module ArifulCrm
       prepend_once(SuperAdmin::NavigationHelper, ArifulCrm::SuperAdminNavigation)
       prepend_once(ApplicationMailer, ArifulCrm::MailerBrand)
       prepend_once(Conversation, ArifulCrm::ConversationAudit)
+      prepend_once(I18n::Backend::Simple, ArifulCrm::I18nBrand)
       apply_sender!
     end
 
